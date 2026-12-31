@@ -1,4 +1,4 @@
-//! Cảnh xem trước các tâm trạng: bốn nhân vật trong bốn ô, cùng một đường chuột thật (không ép tâm trạng):
+//! Cảnh xem trước các tâm trạng: mỗi nhân vật một ô, cùng một đường chuột thật (không ép tâm trạng), ô cuối để ghi phụ đề:
 //! cargo run --release --example phim_tam_trang -- ra.rgb [tỉ_lệ]. Ghép bằng `bash xem-truoc.sh tam-trang.gif tam_trang`.
 use meo::{brain::*, cursor, math::*, render::*};
 use std::f32::consts::TAU;
@@ -68,17 +68,17 @@ fn main() {
     let mut ren = Renderer::default();
     let mut out = Vec::new();
     let mut was = false;
-    let (tw, th) = (w * 2, h * 2);
+    let (tw, th) = (w * 3, h * 2);
     for f in 0..(END * 60.0) as usize {
         let (p, down) = mouse(f as f32 / 60.0);
         let at = (p.0 * scale, p.1 * scale);
-        let mut img = vec![0u8; tw * th * 3];
+        let mut img = vec![248u8; tw * th * 3];
         for (i, cat) in cats.iter_mut().enumerate() {
-            let (cx, cy) = (i % 2 * w, i / 2 * h);
+            let (cx, cy) = (i % 3 * w, i / 3 * h);
             let s = cat.step(&Input { dt: 1.0 / 60.0, dot: at, unit, down: [down, false, false], pressed: [down && !was, false, false], show: true });
             for y in 0..h {
                 for x in 0..w {
-                    let line = x + 1 >= w && i % 2 == 0 || y + 1 >= h && i < 2;
+                    let line = x + 1 >= w && i % 3 < 2 || y + 1 >= h && i < 3;
                     let c = if line { [214u8, 215, 222] } else { [246, 246, 248] };
                     img[((cy + y) * tw + cx + x) * 3..][..3].copy_from_slice(&c);
                 }

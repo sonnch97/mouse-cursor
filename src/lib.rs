@@ -6,6 +6,7 @@
 //! - `render` : vẽ nhân vật 3D bằng CPU ra bitmap BGRA (alpha nhân sẵn)
 //! - `cam`    : dáng, chuyển động riêng và hình quả cam
 //! - `phu_thuy`: như trên, cho phù thủy nhỏ cưỡi chổi
+//! - `nguoi_may`: như trên, cho người máy
 //! - `icon`   : vẽ mặt nhân vật làm biểu tượng
 //! - `cursor` : vẽ chấm đen và vòng tròn thay cho con trỏ mặc định
 //! - `update` : đọc thông tin bản mới, so số bản
@@ -15,6 +16,7 @@ pub mod cursor;
 mod hieu_ung;
 pub mod icon;
 pub mod math;
+pub mod nguoi_may;
 pub mod phu_thuy;
 pub mod pose;
 pub mod render;

@@ -89,6 +89,7 @@ fn chuot_trai_dung_chan_trai_chuot_phai_dung_chan_phai() {
             Skin::Cat | Skin::Fox => (0.05, 0.25),
             Skin::Orange => (0.05, 0.40),
             Skin::Witch => (0.0, 0.50),
+            Skin::Robot => (0.05, 0.45),
         };
         for (paw, b) in [(LEFT, L), (RIGHT, R)] {
             let mut cat = Cat::with_skin(8, skin);
@@ -228,7 +229,7 @@ fn khong_cham_mep(skin: Skin) {
 #[test]
 fn van_ro_tren_nen_trang_va_nen_toi() {
     // Đếm pixel khác hẳn nền: trên nền trắng phải có đủ viền và nét, trên nền tối thì thân phải nổi
-    for skin in [Skin::Fox, Skin::Orange, Skin::Witch] {
+    for skin in [Skin::Fox, Skin::Orange, Skin::Witch, Skin::Robot] {
         let mut cat = Cat::with_skin(2, skin);
         for k in 0..8 {
             let a = k as f32 / 8.0 * std::f32::consts::TAU;
@@ -251,8 +252,8 @@ fn van_ro_tren_nen_trang_va_nen_toi() {
 
 #[test]
 fn dang_quay_ma_bi_cat_ngang_thi_van_dung_thang_lai() {
-    // Quả cam đang lăn hay xoay, phù thủy đang nhào lộn: chuột dừng hoặc có click thì phải trở lại tư thế thẳng
-    for skin in [Skin::Orange, Skin::Witch] {
+    // Quả cam đang lăn hay xoay, phù thủy đang nhào lộn, đầu người máy đang xoay: chuột dừng hoặc có click thì phải trở lại tư thế thẳng
+    for skin in [Skin::Orange, Skin::Witch, Skin::Robot] {
         for wait in 0..12 {
             let mut cat = Cat::with_skin(6, skin);
             let mut x = 300.0;
@@ -266,7 +267,9 @@ fn dang_quay_ma_bi_cat_ngang_thi_van_dung_thang_lai() {
             assert!(s.pace == Pace::Busy);
             let s = run(&mut cat, (x, 300.0), 0.6, true);
             assert!(s.pose.head_u.y > 0.9, "{skin:?} lần {wait}: chưa đứng thẳng lại {:?}", s.pose.head_u);
-            assert!(s.pose.head_f.x > 0.5, "{skin:?} lần {wait}: chưa quay mặt lại {:?}", s.pose.head_f);
+            // Đầu người máy xoay riêng được nên vẫn ngoái ra phía người xem
+            let ahead = if skin == Skin::Robot { 0.4 } else { 0.5 };
+            assert!(s.pose.head_f.x > ahead, "{skin:?} lần {wait}: chưa quay mặt lại {:?}", s.pose.head_f);
         }
     }
 }

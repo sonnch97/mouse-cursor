@@ -358,7 +358,7 @@ mod thu {
         r.check(close(), "Thoát app");
         cursor(&mut r, wait(5, || arrow() == before), "Thoát thì mũi tên trở lại");
         // Mở app với từng nhân vật khác, xem có đọc đúng tuỳ chọn và vẽ ra không
-        for (key, name) in [("meo", "Mèo đen"), ("qua_cam", "Quả cam"), ("phu_thuy", "Phù thủy nhỏ")] {
+        for (key, name) in [("meo", "Mèo đen"), ("qua_cam", "Quả cam"), ("phu_thuy", "Phù thủy nhỏ"), ("nguoi_may", "Người máy")] {
             let text = std::fs::read_to_string(&options).unwrap_or_default();
             let rest: String = text.lines().filter(|l| !l.starts_with("nhan_vat=")).map(|l| format!("{l}\n")).collect();
             std::fs::write(&options, format!("nhan_vat={key}\n{rest}")).unwrap();

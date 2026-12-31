@@ -3,6 +3,7 @@
 use crate::cam;
 use crate::hieu_ung;
 use crate::math::*;
+use crate::nguoi_may;
 use crate::phu_thuy;
 use crate::pose::{Pose, TAIL};
 
@@ -16,7 +17,7 @@ pub const FEET: (f32, f32) = (0.5, 0.66);
 const TILE: usize = 8;
 
 /// Nhân vật. Mèo và hồ ly cùng khung xương và động tác, khác hình khối và màu; quả cam nằm ở `cam.rs`,
-/// phù thủy ở `phu_thuy.rs`.
+/// phù thủy ở `phu_thuy.rs`, người máy ở `nguoi_may.rs`.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Skin {
     #[default]
@@ -24,13 +25,14 @@ pub enum Skin {
     Fox,
     Orange,
     Witch,
+    Robot,
 }
 
 /// Số đuôi của hồ ly.
 pub const FOX_TAILS: usize = 9;
 
 impl Skin {
-    pub const ALL: [Skin; 4] = [Skin::Cat, Skin::Fox, Skin::Orange, Skin::Witch];
+    pub const ALL: [Skin; 5] = [Skin::Cat, Skin::Fox, Skin::Orange, Skin::Witch, Skin::Robot];
 
     /// Tên ghi trong tệp tuỳ chọn, cũng dùng cho các lệnh xem trước.
     pub fn key(self) -> &'static str {
@@ -39,6 +41,7 @@ impl Skin {
             Skin::Fox => "ho_ly",
             Skin::Orange => "qua_cam",
             Skin::Witch => "phu_thuy",
+            Skin::Robot => "nguoi_may",
         }
     }
     /// Tên trong menu Nhân vật, và tên gọi giữa câu.
@@ -48,6 +51,7 @@ impl Skin {
             Skin::Fox => ("Hồ ly trắng", "hồ ly"),
             Skin::Orange => ("Quả cam", "quả cam"),
             Skin::Witch => ("Phù thủy nhỏ", "phù thủy"),
+            Skin::Robot => ("Người máy", "người máy"),
         }
     }
     pub fn from_key(k: &str) -> Skin {
@@ -58,17 +62,19 @@ impl Skin {
         match self {
             Skin::Orange => cam::radii(pose),
             Skin::Witch => phu_thuy::radii(),
+            Skin::Robot => nguoi_may::radii(),
             Skin::Cat => v3(0.255, 0.240, 0.290),
             Skin::Fox => v3(0.245, 0.225, 0.275),
         }
     }
-    /// Màu viền: trắng cho mèo đen, tím than cho hồ ly trắng, nâu cho quả cam, tím sẫm cho phù thủy, để nền nào cũng thấy.
+    /// Màu viền: trắng cho mèo đen, tím than cho hồ ly trắng, nâu cho quả cam, tím sẫm cho phù thủy, chàm cho người máy, để nền nào cũng thấy.
     fn outline(self) -> ((f32, f32, f32), f32) {
         match self {
             Skin::Cat => ((0.96, 0.96, 0.97), 0.92),
             Skin::Fox => ((0.36, 0.31, 0.45), 0.85),
             Skin::Orange => ((0.38, 0.14, 0.03), 0.88),
             Skin::Witch => ((0.17, 0.10, 0.22), 0.90),
+            Skin::Robot => ((0.15, 0.11, 0.28), 0.90),
         }
     }
 }
@@ -127,7 +133,7 @@ struct Prim {
     k: f32,
     /// 0 = khối con nhộng, n = khối bầu dục thứ n - 1.
     ell: u8,
-    /// Chất liệu, phù thủy dùng để chọn màu.
+    /// Chất liệu, phù thủy và người máy dùng để chọn màu.
     mat: u8,
     /// Vị trí dọc theo đuôi ở hai đầu khối, 0 nếu không phải đuôi.
     ma: f32,
@@ -143,7 +149,8 @@ pub struct Renderer {
     pub buf: Vec<u32>,
 }
 
-/// Khối bầu dục có hướng: tâm, ba bán kính và ba trục.
+/// Khối bầu dục có hướng: tâm, ba bán kính và ba trục. `round` < 0 thì là hình trụ
+/// nằm dọc trục `s`, bán kính `r.x`, nửa dài `r.z`, mép bo `-round`.
 #[derive(Clone, Copy)]
 pub(crate) struct Head {
     pub r: V3,
@@ -151,6 +158,7 @@ pub(crate) struct Head {
     pub f: V3,
     pub u: V3,
     pub s: V3,
+    pub round: f32,
 }
 
 pub(crate) struct Cam {
@@ -261,7 +269,7 @@ impl Renderer {
         self.ells.clear();
         let c = |p: V3| cam.dir(p);
         let hs = pose.head_f.cross(pose.head_u);
-        let head = Head { r: skin.head_r(pose), c: c(pose.head), f: c(pose.head_f), u: c(pose.head_u), s: c(hs) };
+        let head = Head { r: skin.head_r(pose), c: c(pose.head), f: c(pose.head_f), u: c(pose.head_u), s: c(hs), round: 0.0 };
         match skin {
             Skin::Cat => {}
             Skin::Fox => {
@@ -272,6 +280,9 @@ impl Renderer {
             }
             Skin::Witch => {
                 return phu_thuy::build(self, pose, cam, &head);
+            }
+            Skin::Robot => {
+                return nguoi_may::build(self, pose, cam, &head);
             }
         }
         // Thân
@@ -423,6 +434,15 @@ impl Renderer {
         let (px, py, pz) = (x - F4::s(p.a.x), y - F4::s(p.a.y), z - F4::s(p.a.z));
         if p.ell > 0 {
             let head = &ells[p.ell as usize - 1];
+            if head.round < 0.0 {
+                let along = |v: V3| px * F4::s(v.x) + py * F4::s(v.y) + pz * F4::s(v.z);
+                let (a, b, c) = (along(head.f), along(head.u), along(head.s));
+                let o = F4::s(0.0);
+                let out = (a * a + b * b).sqrt() - F4::s(head.r.x + head.round);
+                let end = c.abs() - F4::s(head.r.z + head.round);
+                let (oo, oe) = (out.max(o), end.max(o));
+                return (oo * oo + oe * oe).sqrt() + out.max(end).min(o) + F4::s(head.round);
+            }
             if head.r.y < head.r.x * 0.25 {
                 // Dẹt như vành mũ: đĩa bo mép, công thức bầu dục gần đúng sẽ sai nhiều
                 let along = |v: V3| px * F4::s(v.x) + py * F4::s(v.y) + pz * F4::s(v.z);
@@ -490,6 +510,9 @@ impl Renderer {
         if sc.skin == Skin::Witch {
             phu_thuy::stars(&mut self.buf, size, sc, ox, oy, false);
         }
+        if sc.skin == Skin::Robot {
+            hieu_ung::radio(&mut self.buf, size, sc, ox, oy, false);
+        }
         hieu_ung::draw(&mut self.buf, size, sc, ox, oy, false);
 
         let line = 1.25 * (sc.unit / 48.0).max(0.9).sqrt(); // viền trắng, pixel
@@ -510,6 +533,9 @@ impl Renderer {
         if sc.skin == Skin::Witch {
             phu_thuy::stars(&mut self.buf, size, sc, ox, oy, true);
         }
+        if sc.skin == Skin::Robot {
+            hieu_ung::radio(&mut self.buf, size, sc, ox, oy, true);
+        }
         hieu_ung::draw(&mut self.buf, size, sc, ox, oy, true);
         if let Some(k) = sc.ticks {
             let (x, y) = (ox + k.at.0 * sc.unit, oy + k.at.1 * sc.unit);
@@ -517,6 +543,7 @@ impl Renderer {
                 Skin::Cat | Skin::Fox => self.ticks(sc, x, y, k, line),
                 Skin::Orange => cam::juice(&mut self.buf, size, sc.unit, x, y, k),
                 Skin::Witch => phu_thuy::burst(&mut self.buf, size, sc.unit, x, y, k),
+                Skin::Robot => hieu_ung::zap(&mut self.buf, size, sc.unit, x, y, k),
             }
         }
         if sc.alpha < 0.996 {
@@ -613,10 +640,11 @@ impl Renderer {
                 let mut best = [1e3f32; 4];
                 let mut bw = [near; 4];
                 let mut live = [true; 4];
+                let small = sc.unit < 40.0; // cỡ biểu tượng: bước nhỏ lại cho viền đều
                 let hit = -0.55 * inv; // đi sâu vào nửa pixel để mép khử răng cưa đúng
                 for step in 0..40 {
                     // Tia lướt sát mép cần bước dài dần, nếu không sẽ hết lượt trước khi qua khỏi đầu
-                    let least = inv * if step < 8 { 1.1 } else if step < 16 { 2.0 } else { 5.0 };
+                    let least = inv * if small { 0.4 } else if step < 8 { 1.1 } else if step < 16 { 2.0 } else { 5.0 };
                     let d = Self::map(prims, list, ells, fx, fy, F4::new(w)).arr();
                     let mut any = false;
                     for i in 0..4 {
@@ -667,7 +695,7 @@ impl Renderer {
                     ([0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4])
                 };
                 let tail = if fox && need { Self::along_tail(prims, list, fx, fy, bwf).arr() } else { [0.0; 4] };
-                let near_mat = if sc.skin == Skin::Witch && need { Self::nearest(prims, list, ells, fx, fy, bwf, inv) } else { [(0, 0, 0.0); 4] };
+                let near_mat = if matches!(sc.skin, Skin::Witch | Skin::Robot) && need { Self::nearest(prims, list, ells, fx, fy, bwf, inv) } else { [(0, 0, 0.0); 4] };
                 for i in 0..4 {
                     let o = outer(i);
                     if o <= 0.0 {
@@ -686,6 +714,7 @@ impl Renderer {
                             Skin::Fox => shade_fox(sc, head, p, n, clamp01(ao[i]), tail[i], inv),
                             Skin::Orange => cam::shade(sc, head, p, n, clamp01(ao[i]), inv),
                             Skin::Witch => phu_thuy::shade(sc, head, p, n, clamp01(ao[i]), inv, near_mat[i].0, near_mat[i].1, near_mat[i].2),
+                            Skin::Robot => nguoi_may::shade(sc, ells, p, n, clamp01(ao[i]), inv, near_mat[i].0, near_mat[i].1, near_mat[i].2),
                         };
                         px = over(px, col, c);
                     }

@@ -2,6 +2,11 @@
 
 Mỗi bản một mục `## số.bản`. Khi phát hành, mục của bản đó thành lời giới thiệu trên trang tải, và các gạch đầu dòng hiện trong hộp thoại cập nhật của app.
 
+## 1.8.0
+
+- Thêm người máy: nhảy bằng chân lò xo, rảnh thì xoay đầu, vặn núm mở nhạc, click thì phóng càng toé tia điện.
+- Người máy cũng có sáu phản ứng: hết pin khi mệt, đầu bật khỏi cổ khi giật mình.
+
 ## 1.7.0
 
 - Xoay chuột nhiều vòng quanh nhân vật thì nó choáng váng, mắt xoáy tròn.

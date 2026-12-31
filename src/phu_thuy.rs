@@ -489,7 +489,7 @@ pub(crate) fn build(r: &mut Renderer, pose: &Pose, cam: &Cam, head: &Head) {
     let up = (pose.head - pose.chest).norm();
     let neck = pose.chest.lerp(pose.head, 0.17);
     let f = v3(1.0, 0.0, 0.0);
-    r.blob(&Head { r: v3(0.124, 0.050, 0.130), c: c(neck), f: c((f - up * up.dot(f)).norm()), u: c(up), s: c(v3(0.0, 0.0, 1.0)) }, 0.006);
+    r.blob(&Head { r: v3(0.124, 0.050, 0.130), c: c(neck), f: c((f - up * up.dot(f)).norm()), u: c(up), s: c(v3(0.0, 0.0, 1.0)), round: 0.0 }, 0.006);
     let w = [0.036, 0.040, 0.046, 0.050, 0.052, 0.036];
     for i in 1..TAIL {
         r.cap(c(pose.tail[i - 1]), c(pose.tail[i]), w[i - 1], w[i], 0.02);

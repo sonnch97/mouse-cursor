@@ -2,6 +2,7 @@
 use crate::math::*;
 use crate::pose::{self, Aura, Pose};
 use crate::cam;
+use crate::nguoi_may;
 use crate::phu_thuy;
 use crate::tam_trang::{Mood, Sense};
 use crate::render::{ground_dir, screen_to_reach, wave_point, Face, Skin, Ticks, PITCH};
@@ -104,6 +105,7 @@ pub struct Cat {
     pub skin: Skin,
     cam: cam::Motion,
     fly: phu_thuy::Motion,
+    bot: nguoi_may::Motion,
     t: f32,
     feet: (f32, f32),
     vel: (f32, f32),
@@ -168,6 +170,7 @@ fn ring(skin: Skin, dx: f32, dy: f32) -> f32 {
         Skin::Cat | Skin::Fox => (0.74, 1.22, 0.40),
         Skin::Orange => (0.76, 1.20, 0.50),
         Skin::Witch => (0.90, 1.26, 0.42),
+        Skin::Robot => (0.80, 1.28, 0.46),
     };
     let ry = if dy < 0.0 { up } else { under };
     1.0 / ((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt().max(1e-4)
@@ -186,12 +189,18 @@ struct Now {
     in_slap: bool,
 }
 
+/// Mức của một tâm trạng trong mảng xếp theo `Mood::ALL`.
+fn feel_of(w: &[f32; 6], m: Mood) -> f32 {
+    w[Mood::ALL.iter().position(|x| *x == m).unwrap()]
+}
+
 impl Cat {
     pub fn new(seed: u32) -> Cat {
         Cat {
             skin: Skin::Cat,
             cam: cam::Motion::default(),
             fly: phu_thuy::Motion::default(),
+            bot: nguoi_may::Motion::default(),
             t: 0.0,
             feet: (0.0, 0.0),
             vel: (0.0, 0.0),
@@ -297,8 +306,14 @@ impl Cat {
             Mood::Tired => 3.4,
         };
         if m == Mood::Startled {
-            self.cam.kick(2.4);
+            self.kick(2.4);
         }
+    }
+
+    /// Cú va làm quả cam rung, cổ lò xo của người máy lún.
+    fn kick(&mut self, v: f32) {
+        self.cam.kick(v);
+        self.bot.kick(v);
     }
 
     /// Xem chuột đang làm gì rồi đổi tâm trạng.
@@ -460,6 +475,7 @@ impl Cat {
                 p.hold = 0.10;
                 p.raise = 0.0;
                 self.cam.kick(1.5);
+                self.bot.kick(1.5);
                 self.ticks = -0.035; // vạch hiện ngay lúc chân chạm
                 self.big_ticks = false;
             }
@@ -523,7 +539,7 @@ impl Cat {
         }
         let pounce = *p;
         if pounce.landed && self.ticks == 0.0 {
-            self.cam.kick(3.6);
+            self.kick(3.6);
         }
         in_slap |= pounce.active || pounce.travel > 0.0 || pounce.land > 0.03;
         // Chỗ vẽ mèo: chân thật vẫn đứng yên, chỉ thân lao tới trên mặt đất
@@ -609,6 +625,7 @@ impl Cat {
             Skin::Cat | Skin::Fox => self.animal(&now),
             Skin::Orange => self.orange(&now),
             Skin::Witch => self.witch(&now),
+            Skin::Robot => self.robot(&now),
         };
 
         // Giật mình thì nảy lên một cái rồi một cái nhỏ
@@ -618,7 +635,7 @@ impl Cat {
             match self.skin {
                 Skin::Cat | Skin::Fox => p.lift(h),
                 Skin::Orange => cam::lift(&mut p, h),
-                Skin::Witch => p.lift_by(v3(0.0, h, 0.0), false),
+                Skin::Witch | Skin::Robot => p.lift_by(v3(0.0, h, 0.0), false),
             }
         }
         self.aura += (if mood.is_some() { 1.0 } else { 0.0 } - self.aura) * ease(if mood.is_some() { 20.0 } else { 9.0 }, dt);
@@ -649,8 +666,12 @@ impl Cat {
         self.pupil += (wide - self.pupil) * ease(9.0, dt);
         let glee = if in_slap || self.act == Act::Roll { 1.0 } else if self.act == Act::Wash { 0.75 } else if self.act == Act::Sleep { 0.0 } else { 0.25 * self.amp.min(1.0) };
         self.joy += (glee - self.joy) * ease(16.0, dt);
-        let squint = if self.skin == Skin::Orange { 1.0 } else { 0.45 };
-        let feel = |m: Mood| self.w_mood[Mood::ALL.iter().position(|x| *x == m).unwrap()];
+        let squint = match self.skin {
+            Skin::Orange => 1.0,
+            Skin::Robot => 0.0,
+            _ => 0.45,
+        };
+        let feel = |m: Mood| feel_of(&self.w_mood, m);
         let (happy, tired) = (feel(Mood::Petted), feel(Mood::Tired));
         // Choáng, giật mình thì mắt mở to không chớp; thích thì nhắm tít; mệt thì lim dim
         let stare = feel(Mood::Dizzy).max(feel(Mood::Startled)).max(feel(Mood::Angry));
@@ -660,7 +681,8 @@ impl Cat {
             pupil: self.pupil.max(feel(Mood::Startled)),
             look: self.look,
             joy: self.joy.max(feel(Mood::Startled)).max(0.8 * feel(Mood::Dragged)) * (1.0 - feel(Mood::Angry)) * (1.0 - tired),
-            happy: smooth(0.2, 0.7, happy),
+            // Người máy đang nghe nhạc thì mắt cũng cười
+            happy: smooth(0.2, 0.7, if self.skin == Skin::Robot { happy.max(self.w_wash) } else { happy }),
             swirl: smooth(0.3, 0.7, feel(Mood::Dizzy)),
             turn: self.t * 9.0,
             cross: feel(Mood::Angry),
@@ -673,7 +695,7 @@ impl Cat {
         }
         let pace = if self.alpha == 0.0 {
             Pace::Hidden
-        } else if self.moving || in_slap || self.act == Act::Roll || self.w_ball > 0.02 || self.ticks > -1.0 || self.skin == Skin::Orange && self.cam.lively() || self.skin == Skin::Witch && self.fly.lively() || self.alpha < 0.98 || nudge > 0.0 || mood.is_some() || self.aura > 0.02 {
+        } else if self.moving || in_slap || self.act == Act::Roll || self.w_ball > 0.02 || self.ticks > -1.0 || self.lively() || self.alpha < 0.98 || nudge > 0.0 || mood.is_some() || self.aura > 0.02 {
             Pace::Busy
         } else if self.act == Act::Sleep && self.w_sleep > 0.98 {
             Pace::Sleeping
@@ -688,6 +710,16 @@ impl Cat {
             alpha: self.alpha,
             ticks: if self.ticks >= 0.0 && i.show { Some(Ticks { at: self.ticks_at, t: self.ticks, big: self.big_ticks }) } else { None },
             pace,
+        }
+    }
+
+    /// Phần chuyển động riêng của nhân vật còn chưa lắng.
+    fn lively(&self) -> bool {
+        match self.skin {
+            Skin::Cat | Skin::Fox => false,
+            Skin::Orange => self.cam.lively(),
+            Skin::Witch => self.fly.lively(),
+            Skin::Robot => self.bot.lively(),
         }
     }
 
@@ -822,6 +854,51 @@ impl Cat {
             phu_thuy::storm(&mut p, w.crouch, w.air, w.land, goal, w.height);
         }
         phu_thuy::tilt(&mut p, &self.fly);
+        (p, yaw)
+    }
+
+    /// Người máy, kèm hướng đứng.
+    fn robot(&mut self, n: &Now) -> (Pose, f32) {
+        let spin = (self.act == Act::Roll && !n.in_slap && !self.moving).then_some(self.roll);
+        let show_face = matches!(self.mood, Some(m) if m != Mood::Dragged);
+        let lounge = (self.act != Act::Stand || show_face) && !self.moving && !n.in_slap;
+        // Kim đồng hồ ở bụng và bóng đèn trên đầu theo việc đang làm
+        let t = self.t;
+        let (dial, bulb) = match self.mood {
+            Some(Mood::Dizzy) => (0.5 + 0.5 * (t * 17.0).sin(), ((t * 11.0).sin() > 0.0) as u8 as f32),
+            Some(Mood::Startled) => (1.0, 1.0),
+            Some(Mood::Dragged) => (0.8 + 0.2 * (t * 23.0).sin(), 0.6),
+            Some(Mood::Angry) => (0.94 + 0.06 * (t * 40.0).sin(), ((t * 9.0).sin() > 0.0) as u8 as f32),
+            Some(Mood::Petted) => (0.55 + 0.12 * (t * 8.4).sin(), 0.8),
+            Some(Mood::Tired) => (0.03, 0.0),
+            None if self.act == Act::Sleep => (0.0, 0.32 + 0.32 * (t * 1.5).sin()),
+            None if n.in_slap => (0.85, 1.0),
+            None if self.act == Act::Wash => (0.5 + 0.35 * (t * 6.0).sin(), 0.5 + 0.5 * (t * 7.5).sin()),
+            None => (0.30 + 0.45 * self.run + 0.03 * (t * 5.0).sin(), 0.15 + 0.5 * self.run),
+        };
+        self.bot.step(n.dt, n.speed, n.forward, self.yaw, self.run.max(0.25 * self.amp), spin, lounge, dial, bulb);
+        let yaw = wrap_pi(self.yaw + self.bot.turn);
+        let x = nguoi_may::Mix { phase: self.phase, amp: self.amp, run: smooth(0.0, 0.35, self.run), sit: self.w_sit, wash: self.w_wash, spin: self.w_ball, sleep: self.w_sleep, mood: self.w_mood, mood_t: self.mood_t };
+        let mut p = nguoi_may::pose(t, &x, &self.bot);
+        let moody = self.w_mood.iter().sum::<f32>().min(1.0);
+        let free = (1.0 - self.w_sit - self.w_ball - self.w_sleep - moody).max(0.0);
+        let (_, pitch, tilt) = self.head_turn(n);
+        p.turn_head(0.0, pitch * free * 0.5, tilt * free);
+        if n.in_slap {
+            let toward = (n.e.0 * n.e.0 + n.e.1 * n.e.1).sqrt().max(0.1);
+            let aim = |s: f32| screen_to_reach(n.dot.0 - n.e.0 / toward * 0.11, n.dot.1 - n.e.1 / toward * 0.11, yaw, nguoi_may::shoulder(&p, s), 0.80);
+            let [l, r] = self.solo_paws();
+            let target = [aim(-1.0), aim(1.0)];
+            nguoi_may::punch(&mut p, [l.down, r.down], [l.up, r.up], target);
+        }
+        if self.pouncing() {
+            let across = (-yaw.sin(), yaw.cos() * PITCH.sin());
+            let aim = |s: f32| screen_to_reach(n.dot_shown.0 + across.0 * 0.20 * s, n.dot_shown.1 + across.1 * 0.20 * s, yaw, nguoi_may::shoulder(&p, s), 0.72);
+            let (target, w) = ([aim(-1.0), aim(1.0)], &self.pounce);
+            nguoi_may::slam(&mut p, w.crouch, w.air, w.land, target, w.height);
+        }
+        let hold = feel_of(&self.w_mood, Mood::Dragged);
+        nguoi_may::twist(&mut p, &self.bot, 1.0 - 0.6 * hold);
         (p, yaw)
     }
 

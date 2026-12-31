@@ -1,7 +1,7 @@
 //! Hình nhỏ vẽ thêm quanh nhân vật khi có tâm trạng: vật bay vòng quanh đầu, dấu chấm than, tim, mồ hôi, khói, bụi.
 use crate::math::*;
 use crate::pose::Aura;
-use crate::render::{over, Cam, Scene, Skin};
+use crate::render::{over, Cam, Scene, Skin, Ticks, PITCH};
 use crate::tam_trang::Mood;
 use std::f32::consts::TAU;
 
@@ -106,6 +106,139 @@ fn bang(x: f32, y: f32) -> (f32, Rgb) {
     (bar.min(dot), mix((1.0, 0.45, 0.25), (0.93, 0.20, 0.18), smooth(-0.8, 0.9, y)))
 }
 
+/// Khoảng cách có dấu tới đa giác, âm là ở trong.
+fn poly(pts: &[(f32, f32)], x: f32, y: f32) -> f32 {
+    let (mut d, mut s) = (f32::MAX, 1.0f32);
+    let mut j = pts.len() - 1;
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[j]);
+        let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+        let (wx, wy) = (x - a.0, y - a.1);
+        let k = clamp01((wx * ex + wy * ey) / (ex * ex + ey * ey));
+        d = d.min((wx - ex * k).powi(2) + (wy - ey * k).powi(2));
+        let c = [y >= a.1, y < b.1, ex * wy > ey * wx];
+        if c == [true; 3] || c == [false; 3] {
+            s = -s;
+        }
+        j = i;
+    }
+    s * d.sqrt()
+}
+
+/// Tia điện zíc zắc.
+fn bolt(x: f32, y: f32) -> (f32, Rgb) {
+    const P: [(f32, f32); 6] = [(0.20, -0.95), (-0.52, 0.14), (-0.06, 0.14), (-0.24, 0.95), (0.52, -0.20), (0.06, -0.20)];
+    (poly(&P, x, y) - 0.05, mix((1.0, 0.72, 0.12), (1.0, 0.96, 0.55), smooth(0.6, -0.6, y)))
+}
+
+/// Bánh răng tám răng.
+fn gear(x: f32, y: f32, turn: f32, col: Rgb) -> (f32, Rgb) {
+    let l = len(x, y);
+    let a = (y.atan2(x) + turn).rem_euclid(TAU / 8.0) - TAU / 16.0;
+    let tooth = (l - 0.96).max((l * a.sin()).abs() - 0.17);
+    let d = (l - 0.70).min(tooth).max(0.26 - l);
+    (d, mix(col, (1.0, 1.0, 1.0), smooth(0.2, -0.9, y) * 0.55))
+}
+
+/// Nốt nhạc móc đơn.
+fn note(x: f32, y: f32, col: Rgb) -> (f32, Rgb) {
+    let (hx, hy) = (x + 0.22, y - 0.62);
+    let ball = (len((hx * 0.94 - hy * 0.34) / 0.40, (hy * 0.94 + hx * 0.34) / 0.29) - 1.0) * 0.29;
+    let stem = (x - 0.10).abs().max((y + 0.10).abs() - 0.72) - 0.085;
+    let flag = poly(&[(0.05, -0.90), (0.62, -0.42), (0.52, 0.02), (0.40, -0.26), (0.05, -0.48)], x, y) - 0.04;
+    (ball.min(stem).min(flag), col)
+}
+
+/// Pin nằm ngang, còn một vạch đỏ.
+fn battery(x: f32, y: f32, lit: bool) -> (f32, Rgb) {
+    let rect = |cx: f32, w: f32, h: f32| ((x - cx).abs() - w).max(y.abs() - h);
+    let d = (rect(-0.06, 0.78, 0.44) - 0.06).min(rect(0.86, 0.07, 0.18));
+    let col = if rect(-0.06, 0.62, 0.28) > 0.0 {
+        (0.93, 0.93, 0.97)
+    } else if lit && rect(-0.52, 0.13, 0.20) < 0.0 {
+        (0.96, 0.24, 0.22)
+    } else {
+        (0.24, 0.21, 0.36)
+    };
+    (d, col)
+}
+
+/// Trái tim ghép bằng ô vuông.
+fn pixel_heart(x: f32, y: f32) -> (f32, Rgb) {
+    const ROWS: [u8; 6] = [0b0110110, 0b1111111, 0b1111111, 0b0111110, 0b0011100, 0b0001000];
+    let s = 0.27;
+    let (gx, gy) = (x / s + 3.5, y / s + 3.0);
+    let full = |i: i32, j: i32| (0..6).contains(&j) && (0..7).contains(&i) && ROWS[j as usize] >> i & 1 == 1;
+    let mut d = f32::MAX;
+    for j in 0..6 {
+        for i in 0..7 {
+            if full(i, j) {
+                d = d.min(((gx - i as f32 - 0.5).abs().max((gy - j as f32 - 0.5).abs()) - 0.5) * s);
+            }
+        }
+    }
+    let shine = gx as i32 == 1 && gy as i32 == 1;
+    (d, if shine { (1.0, 0.90, 0.92) } else { (1.0, 0.45, 0.58) })
+}
+
+/// Người máy: bụi tung lên mỗi lần nhảy (vẽ trước, nằm sau lưng), nốt nhạc lúc vặn núm tai (vẽ sau).
+pub(crate) fn radio(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, front: bool) {
+    let (fx, u) = (&sc.pose.fx, sc.unit);
+    let cam = Cam::new(sc.yaw);
+    let at = |p: V3| {
+        let q = cam.dir(p);
+        (ox + q.x * u, oy - q.y * u)
+    };
+    let p = sc.pose;
+    let mut paper = Paper { buf, size };
+    if !front && fx.trail > 0.03 {
+        for i in 0..4 {
+            let k = (fx.clock * 2.6 + i as f32 / 4.0).fract();
+            let z = ((i * 3 % 4) as f32 - 1.5) * 0.14;
+            let (x, y) = at(v3(-0.18 - 0.55 * k, 0.05 + 0.16 * k, z * (0.6 + k)));
+            let r = (0.045 + 0.065 * k) * u;
+            paper.draw(x, y, r, (0.40, 0.38, 0.50), fx.trail * smooth(0.0, 0.12, k) * (1.0 - smooth(0.35, 1.0, k)), |x, y| puff(x, y, (0.86, 0.86, 0.92)));
+        }
+    }
+    if front && fx.orbit > 0.03 {
+        const COL: [Rgb; 3] = [(1.0, 0.80, 0.25), (1.0, 0.52, 0.46), (0.46, 0.88, 0.82)];
+        for i in 0..3 {
+            let clock = fx.clock * 0.85 + i as f32 / 3.0;
+            let k = clock.fract();
+            let dir = if i % 2 == 0 { 1.0 } else { -1.0 };
+            let (hx, hy) = at(p.head);
+            let x = hx + (dir * (0.36 + 0.14 * k) + 0.05 * (k * 9.0).sin()) * u;
+            let y = hy - (0.20 + 0.50 * k) * u;
+            let tip = 0.25 * (k * 9.0).sin();
+            paper.draw(x, y, 0.105 * u * smooth(0.0, 0.15, k), (0.15, 0.11, 0.28), fx.orbit * smooth(0.02, 0.15, k) * (1.0 - smooth(0.65, 1.0, k)), |x, y| note(x + tip * y, y, COL[i]));
+        }
+    }
+}
+
+/// Tia điện và ốc vít văng ra từ chỗ chấm khi người máy đập tay.
+pub(crate) fn zap(buf: &mut [u32], size: usize, unit: f32, cx: f32, cy: f32, k: Ticks) {
+    let n = if k.big { 10 } else { 5 };
+    let grow = 1.0 - (1.0 - k.t).powi(3);
+    let away = k.at.1.atan2(k.at.0);
+    let mut paper = Paper { buf, size };
+    for i in 0..n {
+        let a = if k.big { i as f32 / n as f32 * TAU + 0.2 } else { away + (i as f32 - 2.0) * 0.66 };
+        let far = (0.20 + if k.big { 0.48 } else { 0.24 } * grow) * unit;
+        let x = cx + a.cos() * far;
+        let y = cy + a.sin() * far * lerp(1.0, PITCH.sin() + 0.25, 0.5);
+        let fade = 1.0 - smooth(0.60, 1.0, k.t);
+        let r = (if k.big { 0.105 } else { 0.090 }) * unit * (1.0 - 0.35 * k.t);
+        if i % 2 == 0 {
+            // Tia chĩa ra ngoài
+            let (s, c) = (a - TAU / 4.0).sin_cos();
+            paper.draw(x, y, r, (0.42, 0.20, 0.10), fade, |x, y| bolt(x * c + y * s, y * c - x * s));
+        } else {
+            let turn = k.t * 4.0 + i as f32;
+            paper.draw(x, y, r * 0.66, (0.15, 0.11, 0.28), fade, |x, y| gear(x, y, turn, (0.62, 0.64, 0.78)));
+        }
+    }
+}
+
 /// Vẽ hiệu ứng của tâm trạng đang có. Gọi hai lần: trước (`front` = false) và sau khi vẽ nhân vật.
 pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, front: bool) {
     let Some(Aura { mood, amount: a, t }) = sc.pose.aura else { return };
@@ -125,12 +258,13 @@ pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, f
         Skin::Fox => (0.40, 0.30),
         Skin::Orange => (0.46, 0.34),
         Skin::Witch => (0.42, 0.34),
+        Skin::Robot => (0.36, 0.36),
     };
     let mut p = Paper { buf, size };
     const DARK: Rgb = (0.20, 0.13, 0.22);
     match mood {
         Mood::Dizzy => {
-            // Mỗi nhân vật có thứ bay quanh đầu riêng: cá, lửa hồ ly, lát cam, sao
+            // Mỗi nhân vật có thứ bay quanh đầu riêng: cá, lửa hồ ly, lát cam, sao, bánh răng
             let n = 4;
             for i in 0..n {
                 let ang = t * 5.0 + i as f32 / n as f32 * TAU;
@@ -145,6 +279,7 @@ pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, f
                     Skin::Fox => p.draw(x, y, r * 1.10, (0.16, 0.20, 0.55), a, |x, y| drop(x + 0.10 * (y - 0.4) * (t * 17.0 + i as f32).sin(), y, (0.30, 0.55, 1.0), (0.90, 0.98, 1.0))),
                     Skin::Orange => p.draw(x, y, r, (0.45, 0.16, 0.03), a, |x, y| slice(x, y, ang)),
                     Skin::Witch => crate::phu_thuy::star(p.buf, size, x, y, r * 1.12, ang * 0.7, crate::phu_thuy::STARS[i % 3], a),
+                    Skin::Robot => p.draw(x, y, r * 1.12, (0.15, 0.11, 0.28), a, |x, y| gear(x, y, ang * 1.6, if i % 2 == 0 { (1.0, 0.76, 0.20) } else { (0.62, 0.64, 0.80) })),
                 }
             }
         }
@@ -160,8 +295,14 @@ pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, f
                 let x = hx + (dir * (wide * 0.75 + 0.10 * k) + 0.05 * (t * 5.0 + i as f32 * 2.0).sin()) * u;
                 let y = hy - (top * 0.65 + 0.48 * k) * u;
                 let r = (0.075 + 0.035 * (i as f32 * 1.7).sin().abs()) * u * smooth(0.0, 0.18, k);
-                p.draw(x, y, r, (0.50, 0.10, 0.22), a * (1.0 - smooth(0.65, 1.0, k)), heart);
+                let (r, shape) = if sc.skin == Skin::Robot { (r * 1.15, pixel_heart as fn(f32, f32) -> (f32, Rgb)) } else { (r, heart as _) };
+                p.draw(x, y, r, (0.50, 0.10, 0.22), a * (1.0 - smooth(0.65, 1.0, k)), shape);
             }
+        }
+        Mood::Tired if front && sc.skin == Skin::Robot => {
+            // Hết pin: cục pin nhấp nháy trên đầu
+            let lit = (t * 2.6).fract() < 0.6;
+            p.draw(hx, hy - (top + 0.17 + 0.012 * (t * 5.0).sin()) * u, 0.175 * u, (0.15, 0.11, 0.28), a, |x, y| battery(x, y, lit));
         }
         Mood::Tired if front => {
             for i in 0..3 {
@@ -181,6 +322,20 @@ pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, f
                 let y = hy - (top * 0.72 + 0.26 * k) * u;
                 let r = (0.075 + 0.085 * k) * u;
                 p.draw(x, y, r, (0.42, 0.40, 0.46), a * smooth(0.0, 0.12, k) * (1.0 - smooth(0.45, 1.0, k)), |x, y| puff(x, y, (0.84, 0.84, 0.88)));
+            }
+        }
+        Mood::Dragged if !front && sc.skin == Skin::Robot => {
+            // Bàn chân sắt cà xuống đất toé lửa
+            for i in 0..5 {
+                let clock = t * 3.1 + i as f32 / 5.0;
+                let (k, turn) = (clock.fract(), clock.floor());
+                let jit = |m: f32| ((i as f32 * 12.9898 + turn * 7.1 + m).sin() * 43758.547).rem_euclid(1.0);
+                let far = 0.62 + (0.25 + 0.35 * jit(1.0)) * k;
+                let high = 0.04 + (0.55 + 0.6 * jit(2.0)) * k * (1.0 - k);
+                let (x, y) = at(v3(-far, high, 0.16 * (if i % 2 == 0 { 1.0 } else { -1.0 }) + 0.2 * (jit(3.0) - 0.5) * k));
+                let tip = 6.0 * jit(4.0);
+                let (s, c) = tip.sin_cos();
+                p.draw(x, y, 0.080 * u * (1.0 - 0.5 * k), (0.55, 0.22, 0.06), a * (1.0 - smooth(0.6, 1.0, k)), |x, y| bolt(x * c + y * s, y * c - x * s));
             }
         }
         Mood::Dragged if !front => {

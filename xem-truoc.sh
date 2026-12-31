@@ -1,16 +1,17 @@
 #!/bin/sh
-# Dựng lại ảnh động xem trước: ./xem-truoc.sh [tệp.gif] [meo|ho_ly|qua_cam|phu_thuy|tam_trang] (cần cargo, ffmpeg và một phông có dấu tiếng Việt)
+# Dựng lại ảnh động xem trước: ./xem-truoc.sh [tệp.gif] [meo|ho_ly|qua_cam|phu_thuy|nguoi_may|tam_trang] (cần cargo, ffmpeg và một phông có dấu tiếng Việt)
 set -e
 cd "$(dirname "$0")"
 FONT="${FONT:-$(fc-match -f '%{file}' 'sans:lang=vi')}"
 TMP="$(mktemp -d)"
 WHO="${2:-meo}"
 if [ "$WHO" = tam_trang ]; then
-  # Bốn nhân vật cạnh nhau, cùng một đường chuột; các mốc giây khớp với examples/phim_tam_trang.rs
-  S=$(cargo run -q --release --example phim_tam_trang -- "$TMP/f.rgb" 1.0)
-  cap() { printf "drawtext=fontfile=%s:text='%s':fontsize=17:fontcolor=0x55565c:x=12:y=10:enable='between(t,%s,%s)'" "$FONT" "$3" "$1" "$2"; }
+  # Mỗi nhân vật một ô, cùng một đường chuột, ô cuối ghi phụ đề; các mốc giây khớp với examples/phim_tam_trang.rs
+  S=$(cargo run -q --release --example phim_tam_trang -- "$TMP/f.rgb" 0.85)
+  chu() { printf "drawtext=fontfile=%s:text='%s':fontsize=%s:fontcolor=%s:x=w*5/6-text_w/2:y=%s:enable='between(t,%s,%s)'" "$FONT" "$1" "$2" "$3" "$4" "$5" "$6"; }
+  cap() { chu "$3" 19 0x77777f 'h*3/4-30' "$1" "$2"; printf ','; chu "$4" 27 0x2f2f36 'h*3/4+2' "$1" "$2"; }
   ffmpeg -v error -f rawvideo -pix_fmt rgb24 -s "$S" -r 60 -i "$TMP/f.rgb" -vf \
-"$(cap 0.5 6.6 'Xoay chuột nhiều vòng\: choáng'),$(cap 6.7 9.7 'Lắc chuột mạnh\: giật mình'),$(cap 9.9 14.2 'Đưa qua lại nhẹ\: thích'),$(cap 14.3 18.6 'Giữ nút rồi rê\: bị kéo theo'),$(cap 18.9 23.7 'Bấm liên tục\: bực'),$(cap 23.9 38 'Chạy theo lâu\: mệt'),fps=${FPS:-20},split[a][b];[a]palettegen=max_colors=160:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+"$(cap 0.5 6.6 'Xoay chuột nhiều vòng' 'Choáng'),$(cap 6.7 9.7 'Lắc chuột mạnh' 'Giật mình'),$(cap 9.9 14.2 'Đưa chuột qua lại nhẹ' 'Thích'),$(cap 14.3 18.6 'Giữ nút rồi rê' 'Bị kéo theo'),$(cap 18.9 23.7 'Bấm liên tục' 'Bực'),$(cap 23.9 38 'Bắt chạy theo lâu' 'Mệt'),fps=${FPS:-20},split[a][b];[a]palettegen=max_colors=192:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
   -y "${1:-tam-trang.gif}"
   exit
 fi
@@ -25,6 +26,9 @@ case "$WHO" in
   phu_thuy) CON="phù thủy"; NEN="Nhân vật phù thủy nhỏ, đổi trong menu"
     CHAY='Bay theo chuột'; RANH='Chuột đứng yên thì nhào lộn'
     TRAI='Chuột trái\: vung đũa tay trái'; PHAI='Chuột phải\: vung đũa tay phải'; GIUA='Nút giữa\: vọt lên gọi vòng sao' ;;
+  nguoi_may) CON="người máy"; NEN="Nhân vật người máy, đổi trong menu"
+    CHAY='Nhảy lò xo theo chuột'; RANH='Chuột đứng yên thì xoay đầu, mở nhạc'
+    TRAI='Chuột trái\: đập càng trái'; PHAI='Chuột phải\: đập càng phải'; GIUA='Nút giữa\: bật lò xo, giáng hai càng' ;;
 esac
 S=$(cargo run -q --release --example film -- "$TMP/f.rgb" 1.2 "$WHO")
 cap() { printf "drawtext=fontfile=%s:text='%s':fontsize=20:fontcolor=0x55565c:x=24:y=20:enable='between(t,%s,%s)'" "$FONT" "$3" "$1" "$2"; }
