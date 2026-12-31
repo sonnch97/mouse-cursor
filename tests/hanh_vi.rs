@@ -1,0 +1,237 @@
+//! Kiểm tra hành vi và hình vẽ, chạy được trên mọi hệ điều hành: cargo test --release
+use meo::{brain::*, render::*};
+
+const DT: f32 = 1.0 / 60.0;
+const U: f32 = 48.0;
+
+fn run(cat: &mut Cat, dot: (f32, f32), secs: f32, show: bool) -> Shot {
+    let mut s = None;
+    for _ in 0..(secs / DT) as usize {
+        s = Some(cat.step(&Input { dt: DT, dot, unit: U, show, ..Default::default() }));
+    }
+    s.unwrap()
+}
+
+fn draw(s: &Shot, skin: Skin) -> (Renderer, f32, f32) {
+    let mut r = Renderer::default();
+    let n = Renderer::window_size(U) as f32;
+    let (x, y) = ((s.feet.0 - n * FEET.0).floor(), (s.feet.1 - n * FEET.1).floor());
+    let sub = (s.feet.0 - n * FEET.0 - x, s.feet.1 - n * FEET.1 - y);
+    r.render(&Scene { skin, pose: &s.pose, yaw: s.yaw, unit: U, sub, face: s.face, alpha: s.alpha, ticks: s.ticks });
+    (r, x, y)
+}
+
+#[test]
+fn meo_dung_canh_cham_va_khong_che_cham() {
+    for k in 0..16 {
+        let a = k as f32 / 16.0 * std::f32::consts::TAU;
+        let mut cat = Cat::new(3);
+        run(&mut cat, (1000.0, 1000.0), 0.3, true);
+        let dot = (1000.0 + a.cos() * 500.0, 1000.0 + a.sin() * 500.0);
+        let s = run(&mut cat, dot, 1.2, true);
+        let d = ((s.feet.0 - dot.0).powi(2) + (s.feet.1 - dot.1).powi(2)).sqrt();
+        assert!(d < 1.5 * U, "hướng {k}: mèo còn cách chấm {d}px");
+        for skin in [Skin::Cat, Skin::Fox] {
+            let (r, x, y) = draw(&s, skin);
+            let (px, py) = ((dot.0 - x) as usize, (dot.1 - y) as usize);
+            assert!(px < r.size && py < r.size, "hướng {k}: chấm nằm ngoài cửa sổ mèo");
+            let al = r.buf[py * r.size + px] >> 24;
+            assert!(al < 140, "{skin:?} hướng {k}: thân che chấm (alpha {al})");
+        }
+    }
+}
+
+fn hit(cat: &mut Cat, dot: (f32, f32), pressed: [bool; 3], down: [bool; 3]) -> Shot {
+    cat.step(&Input { dt: DT, dot, unit: U, down, pressed, show: true })
+}
+const L: [bool; 3] = [true, false, false];
+const R: [bool; 3] = [false, true, false];
+const NO: [bool; 3] = [false; 3];
+
+/// Bàn chân trước so với chân mèo trên màn hình: [trái, phải], đơn vị mèo, x sang phải.
+fn paws_x(s: &Shot) -> [f32; 2] {
+    let x = |p: meo::math::V3| p.x * s.yaw.cos() - p.z * s.yaw.sin();
+    [x(s.pose.legs[1].foot), x(s.pose.legs[0].foot)]
+}
+
+#[test]
+fn click_thi_dap_chan_roi_thoi() {
+    for (paw, b) in [(LEFT, L), (RIGHT, R)] {
+        let mut cat = Cat::new(5);
+        let dot = (500.0, 500.0);
+        run(&mut cat, dot, 1.0, true);
+        hit(&mut cat, dot, b, b);
+        assert!(cat.paws[paw].hitting && !cat.paws[1 - paw].hitting);
+        let mut ticks = false;
+        for _ in 0..6 {
+            ticks |= hit(&mut cat, dot, NO, b).ticks.is_some();
+        }
+        assert!(ticks, "phải có vạch va chạm");
+        // Giữ chuột thì chân vẫn đặt xuống, thả ra thì thôi
+        for _ in 0..60 {
+            hit(&mut cat, dot, NO, b);
+        }
+        assert!(cat.paws[paw].hitting);
+        for _ in 0..60 {
+            hit(&mut cat, dot, NO, NO);
+        }
+        assert!(!cat.paws[paw].hitting);
+    }
+}
+
+#[test]
+fn chuot_trai_dung_chan_trai_chuot_phai_dung_chan_phai() {
+    // Chấm ở phía trên: nhìn mèo từ sau lưng, chân phải của mèo nằm bên phải màn hình.
+    // Chấm ở phía dưới: mèo quay mặt lại, chân phải của mèo nằm bên trái màn hình.
+    for (dy, right_is) in [(-400.0, 1.0f32), (400.0, -1.0)] {
+        for (paw, b) in [(LEFT, L), (RIGHT, R)] {
+            let mut cat = Cat::new(8);
+            run(&mut cat, (900.0, 900.0), 0.5, true);
+            let dot = (900.0, 900.0 + dy);
+            let still = run(&mut cat, dot, 1.0, true);
+            let x = paws_x(&still);
+            assert!((x[RIGHT] - x[LEFT]) * right_is > 0.05, "đứng yên: {x:?}");
+            // Bấm nhanh rồi thả: chân giơ lên phải là chân của nút đó, ló sang đúng bên
+            let i = 1 - paw; // legs[0] là chân phải, legs[1] là chân trái
+            let side = if paw == RIGHT { right_is } else { -right_is };
+            hit(&mut cat, dot, b, b);
+            let mut out = 0.0f32;
+            for _ in 0..18 {
+                let s = hit(&mut cat, dot, NO, NO);
+                if s.pose.legs[i].foot.y > 0.4 {
+                    out = out.max(paws_x(&s)[paw] * side);
+                    assert!(s.pose.legs[1 - i].foot.y < 0.25, "chân kia phải ở dưới");
+                }
+            }
+            assert!(out > 0.25, "chân được bấm phải giơ cao và ló sang đúng bên: {out}");
+        }
+    }
+}
+
+#[test]
+fn giu_ca_hai_nut_thi_dap_ca_hai_chan() {
+    let mut cat = Cat::new(5);
+    let dot = (500.0, 500.0);
+    run(&mut cat, dot, 1.0, true);
+    hit(&mut cat, dot, [true, true, false], [true, true, false]);
+    let s = (0..20).map(|_| hit(&mut cat, dot, NO, [true, true, false])).last().unwrap();
+    assert!(cat.paws[LEFT].hitting && cat.paws[RIGHT].hitting);
+    assert!(s.pose.legs[0].foot.x > 0.4 && s.pose.legs[1].foot.x > 0.4);
+}
+
+const M: [bool; 3] = [false, false, true];
+
+#[test]
+fn nut_giua_thi_vo_bang_hai_chan() {
+    for k in 0..8 {
+        let a = k as f32 / 8.0 * std::f32::consts::TAU + 0.1;
+        let mut cat = Cat::new(4);
+        run(&mut cat, (900.0, 900.0), 0.5, true);
+        let dot = (900.0 + a.cos() * 400.0, 900.0 + a.sin() * 400.0);
+        let still = run(&mut cat, dot, 1.0, true);
+        let mut s = hit(&mut cat, dot, M, M);
+        assert!(cat.pounce.active && !cat.paws[LEFT].hitting && !cat.paws[RIGHT].hitting);
+        let mut high = 0.0f32;
+        let mut big = false;
+        for _ in 0..40 {
+            s = hit(&mut cat, dot, NO, M);
+            high = high.max(s.pose.legs.iter().map(|l| l.foot.y).fold(f32::MAX, f32::min));
+            big |= s.ticks.is_some_and(|t| t.big);
+        }
+        assert!(high > 0.15, "hướng {k}: phải nhảy cả bốn chân khỏi đất ({high})");
+        assert!(big && cat.pounce.landed, "hướng {k}: phải đè được chấm");
+        // Hai bàn chân trước nằm hai bên chấm (đo trên màn hình)
+        let (sp, cp) = PITCH.sin_cos();
+        let (sy, cy) = s.yaw.sin_cos();
+        let paw = [1, 0].map(|i| {
+            let f = s.pose.legs[i].foot;
+            (s.feet.0 + (f.x * cy - f.z * sy) * U, s.feet.1 + ((f.x * sy + f.z * cy) * sp - f.y * cp) * U)
+        });
+        for p in paw {
+            let d = ((p.0 - dot.0).powi(2) + (p.1 - dot.1).powi(2)).sqrt() / U;
+            assert!(d < 0.42, "hướng {k}: chân cách chấm {d} đơn vị");
+        }
+        // Nhả nút thì về đúng chỗ cũ
+        for _ in 0..60 {
+            s = hit(&mut cat, dot, NO, NO);
+        }
+        assert!(!cat.pounce.active && !cat.pounce.landed);
+        assert!((s.feet.0 - still.feet.0).abs() < 1.0 && (s.feet.1 - still.feet.1).abs() < 1.0, "hướng {k}: không về chỗ cũ");
+    }
+}
+
+#[test]
+fn chuot_cham_nhanh_van_co_dong_tac() {
+    let mut cat = Cat::new(5);
+    let dot = (500.0, 500.0);
+    run(&mut cat, dot, 1.0, true);
+    hit(&mut cat, dot, R, NO);
+    assert!(cat.paws[RIGHT].hitting);
+}
+
+#[test]
+fn an_o_o_nhap_chu_roi_hien_lai() {
+    let mut cat = Cat::new(9);
+    run(&mut cat, (300.0, 300.0), 1.0, true);
+    assert_eq!(run(&mut cat, (300.0, 300.0), 0.6, false).pace, Pace::Hidden);
+    let s = run(&mut cat, (900.0, 300.0), 1.0, true);
+    assert!(s.alpha > 0.95 && (s.feet.0 - 900.0).abs() < 1.5 * U);
+}
+
+#[test]
+fn dung_yen_lau_thi_ngu_va_day_khi_co_chuot() {
+    let mut cat = Cat::new(11);
+    let s = run(&mut cat, (300.0, 300.0), 45.0, true);
+    assert_eq!(cat.act, Act::Sleep);
+    assert_eq!(s.pace, Pace::Sleeping);
+    assert!(s.face.open < 0.05);
+    run(&mut cat, (340.0, 300.0), 0.5, true);
+    assert_ne!(cat.act, Act::Sleep);
+}
+
+#[test]
+fn pixel_nhan_san_alpha_va_khong_cham_mep_cua_so() {
+    let mut cat = Cat::new(21);
+    let mut t = 0.0f32;
+    for f in 0..1500 {
+        t += DT;
+        let dot = (900.0 + (t * 1.9).sin() * 600.0 * (t * 0.31).cos(), 700.0 + (t * 2.7).cos() * 400.0 * (t * 0.23).sin());
+        let p = [f % 37 == 0, f % 53 == 0, f % 71 == 0];
+        let s = cat.step(&Input { dt: DT, dot, unit: U, down: p, pressed: p, show: true });
+        if f % 5 != 0 {
+            continue;
+        }
+        let skin = if f % 2 == 0 { Skin::Fox } else { Skin::Cat };
+        let (r, ..) = draw(&s, skin);
+        for (i, p) in r.buf.iter().enumerate() {
+            let a = p >> 24;
+            assert!((p >> 16 & 255) <= a && (p >> 8 & 255) <= a && (p & 255) <= a);
+            let (x, y) = (i % r.size, i / r.size);
+            if x == 0 || y == 0 || x == r.size - 1 || y == r.size - 1 {
+                assert!(a < 90, "{skin:?} khung {f}: bị cắt ở mép ({x},{y}) alpha {a}");
+            }
+        }
+    }
+}
+
+#[test]
+fn ho_ly_trang_van_ro_tren_nen_trang_va_nen_toi() {
+    // Đếm pixel khác hẳn nền: trên nền trắng phải có đủ viền và nét, trên nền tối thì thân phải nổi
+    let mut cat = Cat::new(2);
+    for k in 0..8 {
+        let a = k as f32 / 8.0 * std::f32::consts::TAU;
+        let s = run(&mut cat, (900.0 + a.cos() * 300.0, 900.0 + a.sin() * 300.0), 1.0, true);
+        let (r, ..) = draw(&s, Skin::Fox);
+        let seen = |bg: i32, min: i32| {
+            r.buf.iter().filter(|p| {
+                let al = (**p >> 24) as i32;
+                let g = (**p >> 8 & 255) as i32 + bg * (255 - al) / 255;
+                al > 150 && (g - bg).abs() > min
+            }).count()
+        };
+        let (white, dark) = (seen(255, 70), seen(30, 70));
+        assert!(white > 350, "hướng {k}: quá mờ trên nền trắng ({white} pixel)");
+        let all = r.buf.iter().filter(|p| **p >> 24 > 150).count();
+        assert!(dark * 10 > all * 7, "hướng {k}: quá mờ trên nền tối ({dark}/{all} pixel)");
+    }
+}

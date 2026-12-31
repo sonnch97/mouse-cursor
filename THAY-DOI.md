@@ -1,0 +1,31 @@
+# Thay đổi
+
+Mỗi bản một mục `## số.bản`. Khi phát hành, mục của bản đó thành lời giới thiệu trên trang tải, và các gạch đầu dòng hiện trong hộp thoại cập nhật của app.
+
+## 1.5.0
+
+- App đổi tên thành mouse-cursor.
+- Đang có bản tên cũ thì bộ cài gỡ giúp và giữ nguyên tuỳ chọn.
+
+## 1.4.0
+
+- Có bộ cài: app nằm trong Start menu và gỡ được trong Settings.
+- App tự tải và cài bản mới từ GitHub, tắt được trong menu.
+
+## 1.3.0
+
+- Thêm hồ ly trắng chín đuôi, đổi trong menu Nhân vật; biểu tượng cạnh đồng hồ đổi theo.
+- Vẽ mèo nhanh hơn bản 1.2.
+
+## 1.2.0
+
+- Nút giữa vồ bằng cả hai chân.
+
+## 1.1.0
+
+- Chuột phải đập chân phải, chuột trái đập chân trái.
+- Chân giơ lên luôn ló ra khỏi thân để dễ thấy.
+
+## 1.0.0
+
+- Bản đầu.

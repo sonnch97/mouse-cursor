@@ -1,0 +1,134 @@
+# Mỗi lần đẩy lên nhánh main: dựng bộ cài, chạy thử trên Windows, rồi để sẵn một bản nháp ở mục Releases.
+# Chưa ai nhận được gì cho tới khi bạn mở bản nháp và bấm "Publish release".
+# Số bản lấy từ dòng version trong Cargo.toml. Bản đã phát hành rồi thì không đụng tới nữa.
+#
+# Muốn giữ mã nguồn trong kho riêng tư mà vẫn phát hành công khai, xem HUONG-DAN-PHAT-HANH.md.
+name: Dựng và phát hành
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: phat-hanh
+  cancel-in-progress: true
+
+env:
+  # Kho chứa các bản phát hành; app chỉ tìm bản mới ở đây
+  KHO: ${{ vars.KHO_PHAT_HANH || github.repository }}
+
+jobs:
+  dung:
+    name: Dựng bộ cài
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Cài công cụ dựng
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq mingw-w64 nsis
+          rustup target add x86_64-pc-windows-gnu
+      - name: Kiểm thử hành vi và hình vẽ
+        run: cargo test --release
+      - name: Dựng bộ cài để phát hành
+        run: MOUSE_CURSOR_KHO="$KHO" bash dong-goi.sh
+      - name: Dựng hai bản giả để thử tự cập nhật
+        run: bash dong-goi.sh thu
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bo-cai
+          path: dist
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ban-thu
+          path: dist-thu
+          if-no-files-found: error
+
+  thu:
+    name: Thử trên Windows
+    needs: dung
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: ban-thu
+          path: dist-thu
+      - name: Cài, chạy, tự cập nhật, gỡ
+        shell: bash
+        run: ./dist-thu/thu_windows.exe
+      - name: Tải thử một tệp từ GitHub bằng chính đoạn mã của app
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          MOUSE_CURSOR_THU_URL: https://github.com/actions/checkout/archive/refs/tags/v7.zip
+        run: ./dist-thu/kiem_thu.exe --include-ignored --nocapture --test-threads=1
+      - name: Ghi kết quả ra trang tóm tắt
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          {
+            echo '### Thử trên Windows'
+            echo '```'
+            cat dist-thu/ket-qua.txt || echo 'Không chạy được tới cuối, xem nhật ký của bước đầu.'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  nhap:
+    name: Để sẵn bản nháp ở Releases
+    needs: [dung, thu]
+    # Phần thử trên Windows không đạt thì lần chạy hiện dấu đỏ, nhưng vẫn có bản nháp để bạn tự xem
+    if: ${{ !cancelled() && needs.dung.result == 'success' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: bo-cai
+          path: dist
+      - name: Tạo hoặc cập nhật bản nháp
+        env:
+          GH_TOKEN: ${{ secrets.TOKEN_PHAT_HANH || github.token }}
+          CO_TOKEN: ${{ secrets.TOKEN_PHAT_HANH != '' }}
+          RIENG_TU: ${{ github.event.repository.private }}
+        run: |
+          ban=$(sed -n 's/^ban=//p' dist/cap-nhat.txt)
+          tag="v$ban"
+          dich=()
+          if [ "$KHO" = "$GITHUB_REPOSITORY" ]; then
+            dich=(--target "$GITHUB_SHA")
+            if [ "$RIENG_TU" = true ]; then
+              echo "::warning::Kho này đang riêng tư nên người khác không tải được và app không tự cập nhật được. Xem mục Giữ kín mã nguồn trong HUONG-DAN-PHAT-HANH.md."
+            fi
+          elif [ "$CO_TOKEN" != true ]; then
+            echo "::error::Đã đặt KHO_PHAT_HANH=$KHO nhưng chưa có secret TOKEN_PHAT_HANH để ghi vào kho đó."
+            exit 1
+          fi
+          nhap=$(gh release view "$tag" -R "$KHO" --json isDraft --jq .isDraft 2>/dev/null || true)
+          if [ "$nhap" = false ]; then
+            echo "::notice::Bản $ban đã phát hành rồi nên không làm gì thêm. Muốn ra bản mới thì tăng version trong Cargo.toml."
+            exit 0
+          fi
+          tep=(dist/mouse-cursor-cai-dat.exe dist/cap-nhat.txt)
+          # Bản 1.4 còn mang tên cũ và chỉ tìm bộ cài dưới tên cũ. Nếu nó từng được phát hành ở kho này
+          # thì kèm thêm một bản sao tên cũ, để máy đã cài tự lên được bản tên mới.
+          if [ "$(gh release view v1.4.0 -R "$KHO" --json isDraft --jq .isDraft 2>/dev/null || true)" = false ]; then
+            cp dist/mouse-cursor-cai-dat.exe dist/MeoMun-Cai-dat.exe
+            tep+=(dist/MeoMun-Cai-dat.exe)
+          fi
+          if [ "$nhap" = true ]; then
+            gh release upload "$tag" "${tep[@]}" -R "$KHO" --clobber
+            gh release edit "$tag" -R "$KHO" --notes-file dist/diem-moi.md "${dich[@]}"
+          else
+            gh release create "$tag" "${tep[@]}" -R "$KHO" --draft --title "mouse-cursor $ban" --notes-file dist/diem-moi.md "${dich[@]}"
+          fi
+          echo "Bản nháp $ban đã sẵn sàng: https://github.com/$KHO/releases" >> "$GITHUB_STEP_SUMMARY"
