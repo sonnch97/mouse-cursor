@@ -65,11 +65,12 @@ jobs:
       - name: Cài, chạy, tự cập nhật, gỡ
         shell: bash
         run: ./dist-thu/thu_windows.exe
-      - name: Tải thử một tệp từ GitHub bằng chính đoạn mã của app
+      - name: Tải thử từ GitHub, kể cả bản đang phát hành, bằng chính đoạn mã của app
         if: ${{ !cancelled() }}
         shell: bash
         env:
           MOUSE_CURSOR_THU_URL: https://github.com/actions/checkout/archive/refs/tags/v7.zip
+          MOUSE_CURSOR_THU_KHO: ${{ vars.KHO_PHAT_HANH || github.repository }}
         run: ./dist-thu/kiem_thu.exe --include-ignored --nocapture --test-threads=1
       - name: Ghi kết quả ra trang tóm tắt
         if: ${{ !cancelled() }}
@@ -87,7 +88,7 @@ jobs:
           name: ket-qua-thu
           path: |
             dist-thu/ket-qua.txt
-            dist-thu/man-hinh.bmp
+            dist-thu/man-hinh*.bmp
 
   nhap:
     name: Để sẵn bản nháp ở Releases

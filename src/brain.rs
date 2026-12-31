@@ -1,7 +1,9 @@
 //! Hành vi của mèo. Mỗi khung nhận vị trí chấm và nút chuột, trả về dáng để vẽ.
 use crate::math::*;
 use crate::pose::{self, Pose};
-use crate::render::{ground_dir, screen_to_reach, wave_point, Face, Ticks, PITCH};
+use crate::cam;
+use crate::phu_thuy;
+use crate::render::{ground_dir, screen_to_reach, wave_point, Face, Skin, Ticks, PITCH};
 use std::f32::consts::{PI, TAU};
 
 /// Chuột trái: đập chân trái.
@@ -95,7 +97,12 @@ const LEAP: f32 = 0.62;
 /// Quãng lùi lấy đà.
 const WINDUP: f32 = 0.34;
 
+/// Con vật (hay quả cam) đi theo chấm. Đường đi, lúc nào làm trò gì và nhịp click là chung,
+/// mỗi nhân vật tự có dáng riêng.
 pub struct Cat {
+    pub skin: Skin,
+    cam: cam::Motion,
+    fly: phu_thuy::Motion,
     t: f32,
     feet: (f32, f32),
     vel: (f32, f32),
@@ -127,6 +134,7 @@ pub struct Cat {
     blink: f32,
     next_blink: f32,
     pupil: f32,
+    joy: f32,
     look: (f32, f32),
     look_goal: (f32, f32),
     next_look: f32,
@@ -141,14 +149,35 @@ const TICK_TIME: f32 = 0.24;
 
 /// Khoảng cách mèo giữ với chấm theo hướng (đơn vị mèo): bên cạnh, phía trên, phía dưới khác nhau
 /// để thân mèo không che mất chấm.
-fn ring(dx: f32, dy: f32) -> f32 {
-    let ry = if dy < 0.0 { 1.22 } else { 0.40 };
-    1.0 / ((dx / 0.74).powi(2) + (dy / ry).powi(2)).sqrt().max(1e-4)
+fn ring(skin: Skin, dx: f32, dy: f32) -> f32 {
+    let (rx, up, under) = match skin {
+        Skin::Cat | Skin::Fox => (0.74, 1.22, 0.40),
+        Skin::Orange => (0.76, 1.20, 0.50),
+        Skin::Witch => (0.90, 1.26, 0.42),
+    };
+    let ry = if dy < 0.0 { up } else { under };
+    1.0 / ((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt().max(1e-4)
+}
+
+/// Những gì các hàm ghép dáng cần biết về khung này; khoảng cách tính theo đơn vị mèo.
+struct Now {
+    dt: f32,
+    speed: f32,
+    forward: f32,
+    /// Chấm so với điểm ngắm của nhân vật.
+    e: (f32, f32),
+    dot: (f32, f32),
+    dot_shown: (f32, f32),
+    look_yaw: f32,
+    in_slap: bool,
 }
 
 impl Cat {
     pub fn new(seed: u32) -> Cat {
         Cat {
+            skin: Skin::Cat,
+            cam: cam::Motion::default(),
+            fly: phu_thuy::Motion::default(),
             t: 0.0,
             feet: (0.0, 0.0),
             vel: (0.0, 0.0),
@@ -177,11 +206,17 @@ impl Cat {
             blink: 0.0,
             next_blink: 2.0,
             pupil: 0.5,
+            joy: 0.0,
             look: (0.0, 0.0),
             look_goal: (0.0, 0.0),
             next_look: 1.0,
             rng: seed | 1,
         }
+    }
+
+    /// Cat::new kèm nhân vật, cho bản xem trước và kiểm thử.
+    pub fn with_skin(seed: u32, skin: Skin) -> Cat {
+        Cat { skin, ..Cat::new(seed) }
     }
 
     fn rand(&mut self) -> f32 {
@@ -242,7 +277,7 @@ impl Cat {
         let dir = if dist > 0.08 { (e.0 / dist, e.1 / dist) } else { (self.yaw.cos(), self.yaw.sin() * 0.6) };
         let dl = (dir.0 * dir.0 + dir.1 * dir.1).sqrt().max(1e-3);
         let dir = (dir.0 / dl, dir.1 / dl);
-        let r = ring(dir.0, dir.1);
+        let r = ring(self.skin, dir.0, dir.1);
         let q = dist / r;
         let speed = (self.vel.0.powi(2) + self.vel.1.powi(2)).sqrt();
         if !self.moving && !(0.70..=1.24).contains(&q) {
@@ -310,6 +345,7 @@ impl Cat {
                 p.hitting = true;
                 p.hold = 0.10;
                 p.raise = 0.0;
+                self.cam.kick(1.5);
                 self.ticks = -0.035; // vạch hiện ngay lúc chân chạm
                 self.big_ticks = false;
             }
@@ -372,10 +408,14 @@ impl Cat {
             p.travel = 0.0;
         }
         let pounce = *p;
+        if pounce.landed && self.ticks == 0.0 {
+            self.cam.kick(3.6);
+        }
         in_slap |= pounce.active || pounce.travel > 0.0 || pounce.land > 0.03;
         // Chỗ vẽ mèo: chân thật vẫn đứng yên, chỉ thân lao tới trên mặt đất
         let g = ground_dir(e.0, e.1);
-        let leap = (g.2 - 0.76).clamp(0.0, LEAP) * pounce.travel - WINDUP * pounce.windup;
+        let gap = if self.skin == Skin::Witch { 0.94 } else { 0.76 };
+        let leap = (g.2 - gap).clamp(0.0, LEAP) * pounce.travel - WINDUP * pounce.windup;
         let shown = (self.feet.0 + g.0 * leap * u, self.feet.1 + g.1 * leap * PITCH.sin() * u);
         if self.ticks > -1.0 {
             self.ticks += dt / if self.ticks < 0.0 { 1.0 } else { TICK_TIME };
@@ -425,49 +465,22 @@ impl Cat {
         go(&mut self.w_sleep, self.act == Act::Sleep, 3.5, 6.0);
 
         // ---- Ghép dáng ----
-        let rest = (1.0 - self.w_sit - self.w_ball - self.w_sleep).max(0.0);
-        let mut items = Vec::with_capacity(4);
-        items.push((pose::locomotion(self.t, self.phase, self.amp, self.run), rest.max(1e-4)));
-        if self.w_sit > 0.002 {
-            items.push((pose::sit(self.t, self.w_wash), self.w_sit));
-        }
-        if self.w_ball > 0.002 {
-            items.push((pose::ball(self.roll), self.w_ball));
-        }
-        if self.w_sleep > 0.002 {
-            items.push((pose::sleep(self.t), self.w_sleep));
-        }
-        let mut p = Pose::blend(&items);
-        let free = (1.0 - self.w_ball - self.w_sleep - 0.6 * self.w_wash).max(0.0);
-        let head_above = e.1 - REF_Y + 0.80; // dương khi chấm thấp hơn đầu
-        let pitch = (0.10 - head_above * 0.32).clamp(-0.28, 0.42);
-        let tilt = (self.t * 0.7).sin() * 0.05;
-        p.turn_head(look_yaw * free, pitch * free, tilt * free);
-        if in_slap {
-            // Chân đặt sát cạnh chấm chứ không che lên chấm
-            let dot = ((i.dot.0 - self.feet.0) / u, (i.dot.1 - self.feet.1) / u);
-            let toward = (e.0 * e.0 + e.1 * e.1).sqrt().max(0.1);
-            let aim = |side: f32| {
-                let sh = p.chest + v3(0.14, -0.16, 0.09 * side);
-                screen_to_reach(dot.0 - e.0 / toward * 0.10, dot.1 - e.1 / toward * 0.10, self.yaw, sh, 0.47)
-            };
-            // Đang vồ thì không đập lẻ từng chân
-            let solo = 1.0 - pounce.crouch.max(pounce.air).max(pounce.land).min(1.0);
-            let [l, r] = self.paws.map(|w| Paw { down: w.down * solo, up: w.up * solo, ..w });
-            p.slap([l.down, r.down], [l.up, r.up], [aim(-1.0), aim(1.0)], [-1.0, 1.0].map(|side| wave_point(self.yaw, side)));
-        }
-
-        if pounce.travel > 0.0 || pounce.active || pounce.land > 0.004 {
-            // Hai bàn chân đặt sát hai bên chấm
-            let dot = ((i.dot.0 - shown.0) / u, (i.dot.1 - shown.1) / u);
-            let across = (-self.yaw.sin(), self.yaw.cos() * PITCH.sin());
-            let aim = |side: f32| {
-                let sh = p.chest + v3(0.16, -0.18, 0.09 * side);
-                screen_to_reach(dot.0 + across.0 * 0.17 * side, dot.1 + across.1 * 0.17 * side, self.yaw, sh, 0.50)
-            };
-            p.pounce(pounce.crouch, pounce.air, pounce.land, [aim(-1.0), aim(1.0)], self.t);
-            p.lift(pounce.height);
-        }
+        let now = Now {
+            dt,
+            speed,
+            forward: self.vel.0 * self.yaw.cos() + self.vel.1 * self.yaw.sin(),
+            e,
+            // Chấm so với chân thật, và so với chỗ đang vẽ (khác nhau lúc vồ)
+            dot: ((i.dot.0 - self.feet.0) / u, (i.dot.1 - self.feet.1) / u),
+            dot_shown: ((i.dot.0 - shown.0) / u, (i.dot.1 - shown.1) / u),
+            look_yaw,
+            in_slap,
+        };
+        let (p, yaw) = match self.skin {
+            Skin::Cat | Skin::Fox => (self.animal(&now), self.yaw),
+            Skin::Orange => self.orange(&now),
+            Skin::Witch => self.witch(&now),
+        };
 
         // ---- Mắt ----
         self.next_blink -= dt;
@@ -487,7 +500,10 @@ impl Cat {
         self.look.1 += (self.look_goal.1 - self.look.1) * lk;
         let wide = if in_slap || self.act == Act::Roll { 1.0 } else if self.moving { 0.7 } else { 0.35 };
         self.pupil += (wide - self.pupil) * ease(9.0, dt);
-        let open = (1.0 - lids) * (1.0 - smooth(0.3, 0.9, self.w_sleep)) * (1.0 - 0.45 * self.w_wash);
+        let glee = if in_slap || self.act == Act::Roll { 1.0 } else if self.act == Act::Wash { 0.75 } else if self.act == Act::Sleep { 0.0 } else { 0.25 * self.amp.min(1.0) };
+        self.joy += (glee - self.joy) * ease(16.0, dt);
+        let squint = if self.skin == Skin::Orange { 1.0 } else { 0.45 };
+        let open = (1.0 - lids) * (1.0 - smooth(0.3, 0.9, self.w_sleep)) * (1.0 - squint * self.w_wash);
 
         self.alpha += (if i.show { 1.0 } else { 0.0 } - self.alpha) * ease(if i.show { 14.0 } else { 20.0 }, dt);
         if !i.show && self.alpha < 0.01 {
@@ -495,7 +511,7 @@ impl Cat {
         }
         let pace = if self.alpha == 0.0 {
             Pace::Hidden
-        } else if self.moving || in_slap || self.act == Act::Roll || self.w_ball > 0.02 || self.ticks > -1.0 || self.alpha < 0.98 || nudge > 0.0 {
+        } else if self.moving || in_slap || self.act == Act::Roll || self.w_ball > 0.02 || self.ticks > -1.0 || self.skin == Skin::Orange && self.cam.lively() || self.skin == Skin::Witch && self.fly.lively() || self.alpha < 0.98 || nudge > 0.0 {
             Pace::Busy
         } else if self.act == Act::Sleep && self.w_sleep > 0.98 {
             Pace::Sleeping
@@ -504,13 +520,132 @@ impl Cat {
         };
         Shot {
             pose: p,
-            yaw: self.yaw,
+            yaw,
             feet: shown,
-            face: Face { open, pupil: self.pupil, look: self.look },
+            face: Face { open, pupil: self.pupil, look: self.look, joy: self.joy },
             alpha: self.alpha,
             ticks: if self.ticks >= 0.0 && i.show { Some(Ticks { at: self.ticks_at, t: self.ticks, big: self.big_ticks }) } else { None },
             pace,
         }
+    }
+
+    /// Đầu quay theo chấm: (sang bên, ngẩng lên, nghiêng).
+    fn head_turn(&self, n: &Now) -> (f32, f32, f32) {
+        let head_above = n.e.1 - REF_Y + 0.80; // dương khi chấm thấp hơn đầu
+        (n.look_yaw, (0.10 - head_above * 0.32).clamp(-0.28, 0.42), (self.t * 0.7).sin() * 0.05)
+    }
+
+    /// Mức đập của từng tay chân; đang vồ thì không đập lẻ.
+    fn solo_paws(&self) -> [Paw; 2] {
+        let p = &self.pounce;
+        let solo = 1.0 - p.crouch.max(p.air).max(p.land).min(1.0);
+        self.paws.map(|w| Paw { down: w.down * solo, up: w.up * solo, ..w })
+    }
+
+    fn pouncing(&self) -> bool {
+        self.pounce.travel > 0.0 || self.pounce.active || self.pounce.land > 0.004
+    }
+
+    /// Mèo và hồ ly.
+    fn animal(&self, n: &Now) -> Pose {
+        let (e, pounce) = (n.e, &self.pounce);
+        let rest = (1.0 - self.w_sit - self.w_ball - self.w_sleep).max(0.0);
+        let mut items = Vec::with_capacity(4);
+        items.push((pose::locomotion(self.t, self.phase, self.amp, self.run), rest.max(1e-4)));
+        if self.w_sit > 0.002 {
+            items.push((pose::sit(self.t, self.w_wash), self.w_sit));
+        }
+        if self.w_ball > 0.002 {
+            items.push((pose::ball(self.roll), self.w_ball));
+        }
+        if self.w_sleep > 0.002 {
+            items.push((pose::sleep(self.t), self.w_sleep));
+        }
+        let mut p = Pose::blend(&items);
+        let free = (1.0 - self.w_ball - self.w_sleep - 0.6 * self.w_wash).max(0.0);
+        let (yaw, pitch, tilt) = self.head_turn(n);
+        p.turn_head(yaw * free, pitch * free, tilt * free);
+        if n.in_slap {
+            // Chân đặt sát cạnh chấm chứ không che lên chấm
+            let toward = (e.0 * e.0 + e.1 * e.1).sqrt().max(0.1);
+            let aim = |side: f32| {
+                let sh = p.chest + v3(0.14, -0.16, 0.09 * side);
+                screen_to_reach(n.dot.0 - e.0 / toward * 0.10, n.dot.1 - e.1 / toward * 0.10, self.yaw, sh, 0.47)
+            };
+            let [l, r] = self.solo_paws();
+            p.slap([l.down, r.down], [l.up, r.up], [aim(-1.0), aim(1.0)], [-1.0, 1.0].map(|side| wave_point(self.yaw, side)));
+        }
+        if self.pouncing() {
+            // Hai bàn chân đặt sát hai bên chấm
+            let dot = n.dot_shown;
+            let across = (-self.yaw.sin(), self.yaw.cos() * PITCH.sin());
+            let aim = |side: f32| {
+                let sh = p.chest + v3(0.16, -0.18, 0.09 * side);
+                screen_to_reach(dot.0 + across.0 * 0.17 * side, dot.1 + across.1 * 0.17 * side, self.yaw, sh, 0.50)
+            };
+            p.pounce(pounce.crouch, pounce.air, pounce.land, [aim(-1.0), aim(1.0)], self.t);
+            p.lift(pounce.height);
+        }
+        p
+    }
+
+    /// Quả cam, kèm hướng đứng đã cộng góc xoay.
+    fn orange(&mut self, n: &Now) -> (Pose, f32) {
+        let spin = (self.act == Act::Roll && !n.in_slap && !self.moving).then_some(self.roll * 3.0);
+        let lounge = matches!(self.act, Act::Sit | Act::Wash | Act::Sleep) && !self.moving && !n.in_slap;
+        self.cam.step(n.dt, n.speed, n.forward, self.yaw, spin, lounge);
+        let yaw = wrap_pi(self.yaw + self.cam.spin + self.cam.turn);
+        let x = cam::Mix { phase: self.phase, amp: self.amp, sit: self.w_sit, wash: self.w_wash, spin: self.w_ball, sleep: self.w_sleep };
+        let mut p = cam::pose(self.t, &x, &self.cam);
+        let free = (1.0 - self.w_sit - self.w_ball - self.w_sleep).max(0.0) * (1.0 - self.cam.tuck);
+        let (side, pitch, tilt) = self.head_turn(n);
+        p.turn_head(side * free * 0.6, pitch * free * 0.6, tilt * free);
+        if n.in_slap {
+            let toward = (n.e.0 * n.e.0 + n.e.1 * n.e.1).sqrt().max(0.1);
+            let aim = |s: f32| screen_to_reach(n.dot.0 - n.e.0 / toward * 0.11, n.dot.1 - n.e.1 / toward * 0.11, yaw, cam::shoulder(&p, s), 0.62);
+            let [l, r] = self.solo_paws();
+            let target = [aim(-1.0), aim(1.0)];
+            cam::slap(&mut p, [l.down, r.down], [l.up, r.up], target);
+        }
+        if self.pouncing() {
+            let across = (-yaw.sin(), yaw.cos() * PITCH.sin());
+            let aim = |s: f32| screen_to_reach(n.dot_shown.0 + across.0 * 0.20 * s, n.dot_shown.1 + across.1 * 0.20 * s, yaw, cam::shoulder(&p, s), 0.62);
+            let (target, w) = ([aim(-1.0), aim(1.0)], &self.pounce);
+            cam::slam(&mut p, w.crouch, w.air, w.land, target, w.height);
+        }
+        cam::roll(&mut p, &self.cam);
+        (p, yaw)
+    }
+
+    /// Phù thủy, kèm hướng đứng.
+    fn witch(&mut self, n: &Now) -> (Pose, f32) {
+        let spin = (self.act == Act::Roll && !n.in_slap && !self.moving).then_some(self.roll);
+        let lounge = matches!(self.act, Act::Sit | Act::Wash | Act::Sleep) && !self.moving && !n.in_slap;
+        let casting = self.pouncing();
+        let wand = [LEFT, RIGHT].map(|k| casting || self.paws[k].down > 0.03 || self.paws[k].up > 0.05 || self.paws[k].hitting);
+        self.fly.step(n.dt, n.forward, self.yaw, spin, lounge, wand);
+        let yaw = wrap_pi(self.yaw + self.fly.turn);
+        let x = phu_thuy::Mix { run: self.run.max(0.45 * self.amp), sit: self.w_sit, wash: self.w_wash, spin: self.w_ball, sleep: self.w_sleep };
+        let mut p = phu_thuy::pose(self.t, &x, &self.fly);
+        let free = (1.0 - self.w_sleep - self.w_ball).max(0.0);
+        let (side, pitch, tilt) = self.head_turn(n);
+        // Mặt hé về phía người xem cho dễ thấy, trừ khi đang quay lưng
+        let off = wrap_pi(yaw - std::f32::consts::FRAC_PI_2);
+        let peek = if off.abs() < 2.3 { (-off * 0.42).clamp(-0.65, 0.65) } else { 0.0 };
+        p.turn_head((side * 0.7 + peek) * free, pitch * 0.7 * free, tilt * free);
+        if n.in_slap {
+            let aim = |s: f32| screen_to_reach(n.dot.0, n.dot.1, yaw, phu_thuy::shoulder(&p, s), 0.75);
+            let [l, r] = self.solo_paws();
+            let goal = [aim(-1.0), aim(1.0)];
+            phu_thuy::wave(&mut p, [l.down, r.down], [l.up, r.up], goal);
+        }
+        if casting {
+            let aim = |s: f32| screen_to_reach(n.dot_shown.0, n.dot_shown.1, yaw, phu_thuy::shoulder(&p, s), 0.75);
+            let (goal, w) = ([aim(-1.0), aim(1.0)], &self.pounce);
+            phu_thuy::storm(&mut p, w.crouch, w.air, w.land, goal, w.height);
+        }
+        phu_thuy::tilt(&mut p, &self.fly);
+        (p, yaw)
     }
 
     /// Hiện dần lại từ đầu, dùng khi đổi nhân vật.

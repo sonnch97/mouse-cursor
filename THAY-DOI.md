@@ -2,6 +2,12 @@
 
 Mỗi bản một mục `## số.bản`. Khi phát hành, mục của bản đó thành lời giới thiệu trên trang tải, và các gạch đầu dòng hiện trong hộp thoại cập nhật của app.
 
+## 1.6.0
+
+- Thêm quả cam: chạy thì lăn, rảnh thì xoay như con quay, click thì đập tay bắn nước cam.
+- Thêm phù thủy nhỏ cưỡi chổi: bay theo chuột, rảnh thì nhào lộn, click thì vung đũa ra sao.
+- Đổi nhân vật trong menu Nhân vật ở biểu tượng cạnh đồng hồ.
+
 ## 1.5.0
 
 - App đổi tên thành mouse-cursor.

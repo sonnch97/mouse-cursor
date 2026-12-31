@@ -1,10 +1,14 @@
 # mouse-cursor
 
-Biến con trỏ chuột Windows thành một chấm đen nhỏ, có chú mèo đen hoặc hồ ly trắng chín đuôi chạy theo.
+Biến con trỏ chuột Windows thành một chấm đen nhỏ, có một nhân vật chạy theo: mèo đen, hồ ly trắng chín đuôi, quả cam hoặc phù thủy nhỏ cưỡi chổi.
 
 ![Mèo đen](xem-truoc.gif)
 
 ![Hồ ly trắng](ho-ly.gif)
+
+![Quả cam](qua-cam.gif)
+
+![Phù thủy nhỏ](phu-thuy.gif)
 
 ## Cài
 
@@ -18,7 +22,7 @@ App tự tải bản mới từ GitHub và cài khi máy đang rảnh. Tắt ở
 
 ## Đổi nhân vật
 
-Bấm biểu tượng cạnh đồng hồ, chọn **Nhân vật**, rồi **Mèo đen** hoặc **Hồ ly trắng**. App nhớ lựa chọn cho lần mở sau.
+Bấm biểu tượng cạnh đồng hồ, chọn **Nhân vật**, rồi **Mèo đen**, **Hồ ly trắng**, **Quả cam** hoặc **Phù thủy nhỏ**. App nhớ lựa chọn cho lần mở sau.
 
 ## Tắt và gỡ
 
@@ -29,24 +33,29 @@ Bấm biểu tượng cạnh đồng hồ, chọn **Nhân vật**, rồi **Mèo 
 
 App chạy kèm một tiến trình canh (trong Task Manager thấy hai dòng `mouse-cursor.exe`). Nếu app chính bị lỗi hoặc bị End task, tiến trình canh trả lại con trỏ cũ.
 
-## Mèo và hồ ly làm gì
+## Nhân vật làm gì
 
-| Lúc | Mèo / hồ ly |
-|---|---|
-| Chuột di chuyển | Đi hoặc chạy theo, quay mặt về phía chấm từ mọi hướng |
-| Chuột đứng yên | Ngồi, rửa mặt, hoặc cuộn tròn lăn; khoảng 25 giây sau thì ngủ |
-| Chuột trái | Chồm tới đập **chân trái** cạnh chấm; thả ra thì nhổm lên giơ chân đó |
-| Chuột phải | Như trên, bằng **chân phải**. Giữ cả hai nút thì đập cả hai chân |
-| Nút giữa | Lùi lấy đà rồi **vồ** tới, đè cả hai chân lên chấm; giữ nút thì đè tiếp, thả ra thì nhảy về |
-| Trỏ vào nút, đường dẫn | Chấm đen thành vòng tròn nhỏ |
-| Trỏ vào ô nhập chữ, hoặc con trỏ bị ẩn (phim, game) | Ẩn đi |
+| Lúc | Mèo đen, hồ ly trắng | Quả cam | Phù thủy nhỏ |
+|---|---|---|---|
+| Chuột di chuyển | Đi hoặc chạy theo | Lạch bạch bước, nhanh hơn thì thu tay chân lại lăn | Cưỡi chổi bay theo, sao rơi lại phía sau |
+| Chuột đứng yên | Ngồi, rửa mặt, cuộn tròn lăn | Ngồi lắc lư, chà má, xoay tít như con quay | Đậu đung đưa chân, vẽ vòng sao, nhào lộn |
+| Chuột trái | Đập **chân trái** cạnh chấm, thả ra thì giơ chân đó lên | Đập **tay trái**, nước cam bắn ra | Gõ đũa bằng **tay trái**, sao toả ra |
+| Chuột phải | Như trên, bằng **chân phải** | Như trên, bằng **tay phải** | Như trên, bằng **tay phải** |
+| Nút giữa | Lấy đà rồi **vồ**, đè hai chân hai bên chấm | Nhảy lên, **giáng hai tay** hai bên chấm | Vọt lên cao, **giáng hai cây đũa**, vòng sao lớn |
+
+Với nhân vật nào thì:
+
+- Để yên chuột khoảng 25 giây là ngủ, động vào chuột là dậy.
+- Giữ nút thì giữ động tác, thả ra mới thôi. Giữ cả nút trái và phải thì dùng cả hai tay (chân).
+- Trỏ vào nút hay đường dẫn thì chấm đen thành vòng tròn nhỏ.
+- Trỏ vào ô nhập chữ, hoặc con trỏ bị ẩn (phim, game) thì nhân vật ẩn đi.
 
 Menu cạnh đồng hồ còn có cỡ (4 cỡ), giữ mũi tên thường, hiện cả ở ô nhập chữ, và mở cùng Windows (mặc định tắt).
 
 ## Giới hạn đã biết
 
-- App nào tự vẽ con trỏ riêng (game, vài phần mềm đồ hoạ) thì vẫn hiện con trỏ của app đó; mèo vẫn chạy theo.
-- Khi cửa sổ đang mở chạy bằng quyền quản trị, Windows có thể không báo click cho app thường, nên mèo có thể không đập chân ở đó.
+- App nào tự vẽ con trỏ riêng (game, vài phần mềm đồ hoạ) thì vẫn hiện con trỏ của app đó; nhân vật vẫn chạy theo.
+- Khi cửa sổ đang mở chạy bằng quyền quản trị, Windows có thể không báo click cho app thường, nên nhân vật có thể không phản ứng ở đó.
 - Hai màn hình khác tỉ lệ phóng: chấm có thể to nhỏ hơi khác nhau.
 
 ## Cho người sửa mã
@@ -61,11 +70,13 @@ Menu cạnh đồng hồ còn có cỡ (4 cỡ), giữ mũi tên thường, hi�
 
 - `cargo test --release`: hành vi, hình vẽ, đọc thông tin bản mới.
 - `bash dong-goi.sh thu`, rồi chạy `dist-thu/thu_windows.exe` trên Windows: cài, chạy, tự cập nhật, gỡ từ đầu tới cuối với một máy chủ giả. GitHub Actions chạy nó mỗi lần đẩy mã.
-- `bash xem-truoc.sh` (mèo) hoặc `bash xem-truoc.sh ho-ly.gif holy` (hồ ly): dựng lại ảnh động. `cargo run --release --example bench`: đo thời gian vẽ.
+- `bash xem-truoc.sh qua-cam.gif qua_cam`: dựng lại ảnh động (`meo`, `ho_ly`, `qua_cam`, `phu_thuy`).
+- `cargo run --release --example bang -- ra.rgb 72 phu_thuy`: vẽ bảng các dáng của một nhân vật ra ảnh RGB thô. `cargo run --release --example bench`: đo thời gian vẽ.
 
 **Mã nguồn:**
 
-- `src/pose.rs`: khung xương và các dáng. Muốn sửa dáng hay thêm động tác thì sửa ở đây.
+- `src/pose.rs`: khung xương chung, các dáng của mèo và hồ ly.
+- `src/cam.rs`, `src/phu_thuy.rs`: quả cam và phù thủy nhỏ, mỗi tệp gồm dáng, chuyển động riêng, hình khối và màu.
 - `src/brain.rs`: hành vi, tốc độ, lúc nào làm trò gì, phản ứng click. Nút nào ứng với chân nào nằm trong hàm `tick` của `src/win/mod.rs`.
 - `src/render.rs`: vẽ 3D bằng CPU (các khối tròn trộn mượt, SDF), không dùng ảnh hay model có sẵn. Thân hình nằm trong `build` (mèo) và `build_fox` (hồ ly), màu lông và mắt trong `shade` và `shade_fox`, số đuôi là hằng số `FOX_TAILS`.
 - `src/icon.rs`, `src/cursor.rs`: biểu tượng khay, chấm đen và vòng tròn.
@@ -73,6 +84,6 @@ Menu cạnh đồng hồ còn có cỡ (4 cỡ), giữ mũi tên thường, hi�
 - `src/win/`: cửa sổ trong suốt, con trỏ hệ thống, khay, tuỳ chọn.
 - `cai-dat/cai-dat.nsi`: bộ cài và trình gỡ (NSIS).
 
-Muốn thêm nhân vật mới: thêm một mục vào `enum Skin`, viết hàm dựng thân và hàm tô màu, rồi thêm dòng menu trong `src/win/mod.rs`.
+Muốn thêm nhân vật mới: thêm một mục vào `enum Skin` (kèm `ALL`, `key`, `names`), viết một tệp như `src/cam.rs`, rồi ghép dáng trong `src/brain.rs`. Menu, tuỳ chọn và kiểm thử tự lấy theo `Skin::ALL`.
 
-Hai con vật được vẽ bằng công thức, không dùng ảnh hay nhân vật có sẵn.
+Các nhân vật được vẽ bằng công thức, không dùng ảnh hay nhân vật có sẵn.

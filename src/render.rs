@@ -1,45 +1,78 @@
 //! Vẽ mèo bằng CPU: hình khối là các viên con nhộng trộn mượt (SDF), dò tia trực giao.
 //! Không cần GPU, không dùng ảnh có sẵn; mỗi khung chỉ vẽ một ô nhỏ quanh con mèo.
+use crate::cam;
 use crate::math::*;
+use crate::phu_thuy;
 use crate::pose::{Pose, TAIL};
 
 /// Góc camera nhìn xuống.
 pub const PITCH: f32 = 0.47;
 /// Cạnh cửa sổ tính theo đơn vị của mèo.
-pub const VIEW: f32 = 3.1;
+pub const VIEW: f32 = 3.2;
 /// Vị trí chân mèo trong cửa sổ (tỉ lệ cạnh).
 pub const FEET: (f32, f32) = (0.5, 0.66);
 
 const TILE: usize = 8;
 
-/// Nhân vật. Cùng khung xương và động tác, khác hình khối và màu.
+/// Nhân vật. Mèo và hồ ly cùng khung xương và động tác, khác hình khối và màu; quả cam nằm ở `cam.rs`,
+/// phù thủy ở `phu_thuy.rs`.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Skin {
     #[default]
     Cat,
     Fox,
+    Orange,
+    Witch,
 }
 
 /// Số đuôi của hồ ly.
 pub const FOX_TAILS: usize = 9;
 
 impl Skin {
-    fn head_r(self) -> V3 {
+    pub const ALL: [Skin; 4] = [Skin::Cat, Skin::Fox, Skin::Orange, Skin::Witch];
+
+    /// Tên ghi trong tệp tuỳ chọn, cũng dùng cho các lệnh xem trước.
+    pub fn key(self) -> &'static str {
         match self {
+            Skin::Cat => "meo",
+            Skin::Fox => "ho_ly",
+            Skin::Orange => "qua_cam",
+            Skin::Witch => "phu_thuy",
+        }
+    }
+    /// Tên trong menu Nhân vật, và tên gọi giữa câu.
+    pub fn names(self) -> (&'static str, &'static str) {
+        match self {
+            Skin::Cat => ("Mèo đen", "mèo"),
+            Skin::Fox => ("Hồ ly trắng", "hồ ly"),
+            Skin::Orange => ("Quả cam", "quả cam"),
+            Skin::Witch => ("Phù thủy nhỏ", "phù thủy"),
+        }
+    }
+    pub fn from_key(k: &str) -> Skin {
+        Skin::ALL.into_iter().find(|s| s.key() == k).unwrap_or_default()
+    }
+
+    fn head_r(self, pose: &Pose) -> V3 {
+        match self {
+            Skin::Orange => cam::radii(pose),
+            Skin::Witch => phu_thuy::radii(),
             Skin::Cat => v3(0.255, 0.240, 0.290),
             Skin::Fox => v3(0.245, 0.225, 0.275),
         }
     }
-    /// Màu viền: trắng cho mèo đen, tím than cho hồ ly trắng, để nền nào cũng thấy.
+    /// Màu viền: trắng cho mèo đen, tím than cho hồ ly trắng, nâu cho quả cam, tím sẫm cho phù thủy, để nền nào cũng thấy.
     fn outline(self) -> ((f32, f32, f32), f32) {
         match self {
             Skin::Cat => ((0.96, 0.96, 0.97), 0.92),
             Skin::Fox => ((0.36, 0.31, 0.45), 0.85),
+            Skin::Orange => ((0.38, 0.14, 0.03), 0.88),
+            Skin::Witch => ((0.17, 0.10, 0.22), 0.90),
         }
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Face {
     /// 1 = mở to, 0 = nhắm.
     pub open: f32,
@@ -47,6 +80,8 @@ pub struct Face {
     pub pupil: f32,
     /// Hướng liếc mắt (sang bên, lên trên), khoảng -1..1.
     pub look: (f32, f32),
+    /// Quả cam: 1 = há miệng cười, 0 = mỉm cười.
+    pub joy: f32,
 }
 
 pub struct Scene<'a> {
@@ -80,7 +115,10 @@ struct Prim {
     ra: f32,
     dr: f32,
     k: f32,
-    head: bool,
+    /// 0 = khối con nhộng, n = khối bầu dục thứ n - 1.
+    ell: u8,
+    /// Chất liệu, phù thủy dùng để chọn màu.
+    mat: u8,
     /// Vị trí dọc theo đuôi ở hai đầu khối, 0 nếu không phải đuôi.
     ma: f32,
     dm: f32,
@@ -89,26 +127,29 @@ struct Prim {
 #[derive(Default)]
 pub struct Renderer {
     prims: Vec<Prim>,
+    ells: Vec<Head>,
     pub size: usize,
     /// BGRA, alpha nhân sẵn, dòng trên cùng trước.
     pub buf: Vec<u32>,
 }
 
-struct Head {
-    r: V3,
-    c: V3,
-    f: V3,
-    u: V3,
-    s: V3,
+/// Khối bầu dục có hướng: tâm, ba bán kính và ba trục.
+#[derive(Clone, Copy)]
+pub(crate) struct Head {
+    pub r: V3,
+    pub c: V3,
+    pub f: V3,
+    pub u: V3,
+    pub s: V3,
 }
 
-struct Cam {
+pub(crate) struct Cam {
     f: V3,
     s: V3,
     up: V3,
 }
 impl Cam {
-    fn new(yaw: f32) -> Cam {
+    pub fn new(yaw: f32) -> Cam {
         let (sy, cy) = yaw.sin_cos();
         let (sp, cp) = PITCH.sin_cos();
         Cam {
@@ -117,7 +158,7 @@ impl Cam {
             up: v3(0.0, cp, sp),
         }
     }
-    fn dir(&self, p: V3) -> V3 {
+    pub fn dir(&self, p: V3) -> V3 {
         self.f * p.x + self.up * p.y + self.s * p.z
     }
 }
@@ -185,19 +226,43 @@ impl Renderer {
         ((unit * VIEW).ceil() as usize + 3) & !3
     }
 
-    fn cap(&mut self, a: V3, b: V3, ra: f32, rb: f32, k: f32) {
-        let ba = b - a;
-        self.prims.push(Prim { a, ba, inv: 1.0 / ba.dot(ba).max(1e-5), ra, dr: rb - ra, k, head: false, ma: 0.0, dm: 0.0 });
+    /// Khối bầu dục. Khối đầu tiên của mỗi nhân vật phải là cái đầu.
+    pub(crate) fn blob(&mut self, e: &Head, k: f32) {
+        self.ells.push(*e);
+        let ra = e.r.x.max(e.r.y).max(e.r.z);
+        self.prims.push(Prim { a: e.c, ba: v3(0.0, 0.0, 0.0), inv: 0.0, ra, dr: 0.0, k, ell: self.ells.len() as u8, mat: 0, ma: 0.0, dm: 0.0 });
     }
 
-    fn build(&mut self, skin: Skin, pose: &Pose, cam: &Cam) -> Head {
+    /// Gán chất liệu cho các khối thêm từ `from` trở đi, trả về số khối hiện có.
+    pub(crate) fn paint(&mut self, from: usize, mat: u8) -> usize {
+        for p in &mut self.prims[from..] {
+            p.mat = mat;
+        }
+        self.prims.len()
+    }
+
+    pub(crate) fn cap(&mut self, a: V3, b: V3, ra: f32, rb: f32, k: f32) {
+        let ba = b - a;
+        self.prims.push(Prim { a, ba, inv: 1.0 / ba.dot(ba).max(1e-5), ra, dr: rb - ra, k, ell: 0, mat: 0, ma: 0.0, dm: 0.0 });
+    }
+
+    fn build(&mut self, skin: Skin, pose: &Pose, cam: &Cam) {
         self.prims.clear();
+        self.ells.clear();
         let c = |p: V3| cam.dir(p);
         let hs = pose.head_f.cross(pose.head_u);
-        let head = Head { r: skin.head_r(), c: c(pose.head), f: c(pose.head_f), u: c(pose.head_u), s: c(hs) };
-        if skin == Skin::Fox {
-            self.build_fox(pose, cam, &head);
-            return head;
+        let head = Head { r: skin.head_r(pose), c: c(pose.head), f: c(pose.head_f), u: c(pose.head_u), s: c(hs) };
+        match skin {
+            Skin::Cat => {}
+            Skin::Fox => {
+                return self.build_fox(pose, cam, &head);
+            }
+            Skin::Orange => {
+                return cam::build(self, pose, cam, &head);
+            }
+            Skin::Witch => {
+                return phu_thuy::build(self, pose, cam, &head);
+            }
         }
         // Thân
         self.cap(c(pose.pelvis), c(pose.mid), pose.r_pelvis, pose.r_mid, 0.05);
@@ -230,7 +295,7 @@ impl Renderer {
             prev = p;
         }
         // Đầu
-        self.prims.push(Prim { a: head.c, ba: v3(0.0, 0.0, 0.0), inv: 0.0, ra: head.r.z, dr: 0.0, k: 0.07, head: true, ma: 0.0, dm: 0.0 });
+        self.blob(&head, 0.07);
         // Mõm
         let m0 = head.c + head.f * 0.13 - head.u * 0.075;
         self.cap(m0, m0 + head.f * 0.05, 0.125, 0.10, 0.07);
@@ -241,7 +306,6 @@ impl Renderer {
             let tip = head.c + head.u * (0.415 - 0.10 * back) + head.s * ((0.205 + 0.05 * back) * side) - head.f * (0.03 + 0.17 * back);
             self.cap(root, tip, 0.118, 0.014, 0.035);
         }
-        head
     }
 
     fn build_fox(&mut self, pose: &Pose, cam: &Cam, head: &Head) {
@@ -283,7 +347,7 @@ impl Renderer {
             self.cap(c(l.foot), c(l.foot + v3(0.055, -0.006, 0.0)), rf, rf * 0.96, 0.03);
         }
         // Đầu, mõm nhọn, má xù, tai to
-        self.prims.push(Prim { a: head.c, ba: v3(0.0, 0.0, 0.0), inv: 0.0, ra: head.r.z, dr: 0.0, k: 0.07, head: true, ma: 0.0, dm: 0.0 });
+        self.blob(head, 0.07);
         let m0 = head.c + head.f * 0.13 - head.u * 0.075;
         self.cap(m0, m0 + head.f * 0.20 - head.u * 0.030, 0.125, 0.046, 0.06);
         let back = pose.ears_back;
@@ -313,11 +377,46 @@ impl Renderer {
         m
     }
 
+    /// Hai chất liệu gần bề mặt nhất ở mỗi điểm, kèm tỉ lệ pha chất liệu thứ hai để ranh giới không răng cưa.
+    fn nearest(prims: &[Prim], list: &[u8], ells: &[Head], x: F4, y: F4, z: F4, inv: f32) -> [(u8, u8, f32); 4] {
+        let mut d = [[1e3f32; 10]; 4];
+        for &i in list {
+            let p = &prims[i as usize];
+            let e = Self::dist(p, ells, x, y, z).arr();
+            for k in 0..4 {
+                let m = &mut d[k][p.mat as usize];
+                *m = m.min(e[k]);
+            }
+        }
+        d.map(|d| {
+            let (mut a, mut b) = (0, 1);
+            if d[b] < d[a] {
+                (a, b) = (b, a);
+            }
+            for m in 2..d.len() {
+                if d[m] < d[a] {
+                    (a, b) = (m, a);
+                } else if d[m] < d[b] {
+                    b = m;
+                }
+            }
+            (a as u8, b as u8, clamp01(0.5 - (d[b] - d[a]) / (1.6 * inv)))
+        })
+    }
+
     /// Khoảng cách từ bốn điểm tới một khối.
     #[inline(always)]
-    fn dist(p: &Prim, head: &Head, x: F4, y: F4, z: F4) -> F4 {
+    fn dist(p: &Prim, ells: &[Head], x: F4, y: F4, z: F4) -> F4 {
         let (px, py, pz) = (x - F4::s(p.a.x), y - F4::s(p.a.y), z - F4::s(p.a.z));
-        if p.head {
+        if p.ell > 0 {
+            let head = &ells[p.ell as usize - 1];
+            if head.r.y < head.r.x * 0.25 {
+                // Dẹt như vành mũ: đĩa bo mép, công thức bầu dục gần đúng sẽ sai nhiều
+                let along = |v: V3| px * F4::s(v.x) + py * F4::s(v.y) + pz * F4::s(v.z);
+                let (a, b, c) = (along(head.f), along(head.u), along(head.s));
+                let out = ((a * a + c * c).sqrt() - F4::s(head.r.x - head.r.y)).max(F4::s(0.0));
+                return (out * out + b * b).sqrt() - F4::s(head.r.y);
+            }
             let dotv = |v: V3, r: f32| (px * F4::s(v.x) + py * F4::s(v.y) + pz * F4::s(v.z)) * F4::s(1.0 / r);
             let (a, b, c) = (dotv(head.f, head.r.x), dotv(head.u, head.r.y), dotv(head.s, head.r.z));
             let k0 = (a * a + b * b + c * c).sqrt();
@@ -335,11 +434,11 @@ impl Renderer {
 
     /// Chọn các khối đủ gần bốn điểm để còn ảnh hưởng tới pháp tuyến và độ khuất quanh đó.
     #[inline(always)]
-    fn around(prims: &[Prim], list: &[u8], head: &Head, x: F4, y: F4, z: F4, out: &mut [u8; 96]) -> usize {
+    fn around(prims: &[Prim], list: &[u8], ells: &[Head], x: F4, y: F4, z: F4, out: &mut [u8; 96]) -> usize {
         let mut n = 0;
         for &i in list {
             let p = &prims[i as usize];
-            let e = Self::dist(p, head, x, y, z).arr();
+            let e = Self::dist(p, ells, x, y, z).arr();
             if e[0].min(e[1]).min(e[2]).min(e[3]) < 0.18 + p.k {
                 out[n] = i;
                 n += 1;
@@ -349,11 +448,11 @@ impl Renderer {
     }
 
     #[inline(always)]
-    fn map(prims: &[Prim], list: &[u8], head: &Head, x: F4, y: F4, z: F4) -> F4 {
+    fn map(prims: &[Prim], list: &[u8], ells: &[Head], x: F4, y: F4, z: F4) -> F4 {
         let mut d = F4::s(1e3);
         for &i in list {
             let p = &prims[i as usize];
-            let e = Self::dist(p, head, x, y, z);
+            let e = Self::dist(p, ells, x, y, z);
             // Hợp mượt
             let h = (F4::s(p.k) - (d - e).abs()).max(F4::s(0.0));
             d = d.min(e) - h * h * F4::s(0.25 / p.k);
@@ -370,11 +469,14 @@ impl Renderer {
             return;
         }
         let cam = Cam::new(sc.yaw);
-        let head = self.build(sc.skin, sc.pose, &cam);
+        self.build(sc.skin, sc.pose, &cam);
         let ox = size as f32 * FEET.0 + sc.sub.0;
         let oy = size as f32 * FEET.1 + sc.sub.1;
         let inv = 1.0 / sc.unit;
         self.shadow(sc, ox, oy);
+        if sc.skin == Skin::Witch {
+            phu_thuy::stars(&mut self.buf, size, sc, ox, oy, false);
+        }
 
         let line = 1.25 * (sc.unit / 48.0).max(0.9).sqrt(); // viền trắng, pixel
         let reach = (line + 1.5) * inv;
@@ -387,18 +489,26 @@ impl Renderer {
                 let half = TILE as f32 * 0.7072 * inv;
                 let (n, near, far) = Self::cull(&self.prims, &all, cx, cy, half + reach, &mut list);
                 if n > 0 {
-                    self.tile(sc, &head, &list[..n], tx, ty, near + 0.03, far, ox, oy, line);
+                    self.tile(sc, &list[..n], tx, ty, near + 0.03, far, ox, oy, line);
                 }
             }
         }
+        if sc.skin == Skin::Witch {
+            phu_thuy::stars(&mut self.buf, size, sc, ox, oy, true);
+        }
         if let Some(k) = sc.ticks {
-            self.ticks(sc, ox + k.at.0 * sc.unit, oy + k.at.1 * sc.unit, k, line);
+            let (x, y) = (ox + k.at.0 * sc.unit, oy + k.at.1 * sc.unit);
+            match sc.skin {
+                Skin::Cat | Skin::Fox => self.ticks(sc, x, y, k, line),
+                Skin::Orange => cam::juice(&mut self.buf, size, sc.unit, x, y, k),
+                Skin::Witch => phu_thuy::burst(&mut self.buf, size, sc.unit, x, y, k),
+            }
         }
         if sc.alpha < 0.996 {
             let a = (sc.alpha * 256.0) as u32;
             for p in self.buf.iter_mut() {
-                let rb = ((*p & 0x00ff00ff) * a >> 8) & 0x00ff00ff;
-                let ag = ((*p >> 8) & 0x00ff00ff) * a & 0xff00ff00;
+                let rb = (((*p & 0x00ff00ff) * a) >> 8) & 0x00ff00ff;
+                let ag = (((*p >> 8) & 0x00ff00ff) * a) & 0xff00ff00;
                 *p = rb | ag;
             }
         }
@@ -428,10 +538,12 @@ impl Renderer {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn tile(&mut self, sc: &Scene, head: &Head, list: &[u8], tx: usize, ty: usize, near: f32, far: f32, ox: f32, oy: f32, line: f32) {
+    fn tile(&mut self, sc: &Scene, list: &[u8], tx: usize, ty: usize, near: f32, far: f32, ox: f32, oy: f32, line: f32) {
         let inv = 1.0 / sc.unit;
         let edge = sc.skin.outline();
         let prims = &self.prims;
+        let ells = &self.ells[..];
+        let head = &ells[0];
         let size = self.size;
         // Dò trước bằng 4 tia to cho 4 ô con 4x4: bỏ qua ô trống và khoảng không trước mặt
         let sub = 2.9 * inv;
@@ -443,7 +555,7 @@ impl Renderer {
         let mut empty = [true; 4];
         let mut going = [true; 4];
         for _ in 0..24 {
-            let d = Self::map(prims, list, head, cu, cv, F4::new(start)).arr();
+            let d = Self::map(prims, list, ells, cu, cv, F4::new(start)).arr();
             let mut any = false;
             for i in 0..4 {
                 if going[i] {
@@ -490,7 +602,7 @@ impl Renderer {
                 for step in 0..40 {
                     // Tia lướt sát mép cần bước dài dần, nếu không sẽ hết lượt trước khi qua khỏi đầu
                     let least = inv * if step < 8 { 1.1 } else if step < 16 { 2.0 } else { 5.0 };
-                    let d = Self::map(prims, list, head, fx, fy, F4::new(w)).arr();
+                    let d = Self::map(prims, list, ells, fx, fy, F4::new(w)).arr();
                     let mut any = false;
                     for i in 0..4 {
                         if live[i] {
@@ -520,7 +632,7 @@ impl Renderer {
                 let need = (0..4).any(|i| cover(i) > 0.0);
                 let mut close = [0u8; 96];
                 let list = if need {
-                    let n = Self::around(prims, list, head, fx, fy, bwf, &mut close);
+                    let n = Self::around(prims, list, ells, fx, fy, bwf, &mut close);
                     &close[..n]
                 } else {
                     list
@@ -529,17 +641,18 @@ impl Renderer {
                     let e = 0.010;
                     let d0 = F4::new(best);
                     let (ze, e4) = (F4::s(0.0), F4::s(e));
-                    let m = |ax: F4, ay: F4, az: F4| Self::map(prims, list, head, fx + ax, fy + ay, bwf + az) - d0;
+                    let m = |ax: F4, ay: F4, az: F4| Self::map(prims, list, ells, fx + ax, fy + ay, bwf + az) - d0;
                     let (nx, ny, nz) = (m(e4, ze, ze), m(ze, e4, ze), m(ze, ze, e4));
                     let l = (nx * nx + ny * ny + nz * nz + F4::s(1e-12)).sqrt().recip();
                     let (nx, ny, nz) = (nx * l, ny * l, nz * l);
                     let s = F4::s(0.09);
-                    let ao = Self::map(prims, list, head, fx + nx * s, fy + ny * s, bwf + nz * s) * F4::s(1.0 / 0.09);
+                    let ao = Self::map(prims, list, ells, fx + nx * s, fy + ny * s, bwf + nz * s) * F4::s(1.0 / 0.09);
                     (nx.arr(), ny.arr(), nz.arr(), ao.arr())
                 } else {
                     ([0.0; 4], [0.0; 4], [0.0; 4], [0.0; 4])
                 };
                 let tail = if fox && need { Self::along_tail(prims, list, fx, fy, bwf).arr() } else { [0.0; 4] };
+                let near_mat = if sc.skin == Skin::Witch && need { Self::nearest(prims, list, ells, fx, fy, bwf, inv) } else { [(0, 0, 0.0); 4] };
                 for i in 0..4 {
                     let o = outer(i);
                     if o <= 0.0 {
@@ -553,10 +666,11 @@ impl Renderer {
                         let n = v3(nx[i], ny[i], nz[i]);
                         // Tia đã đi quá mặt ngoài một chút, lùi lại cho hoa văn mịn
                         let p = v3(u(i), v, bw[i] + (-best[i]).max(0.0) / n.z.max(0.35));
-                        let col = if fox {
-                            shade_fox(sc, head, p, n, clamp01(ao[i]), tail[i], inv)
-                        } else {
-                            shade(sc, head, p, n, clamp01(ao[i]), inv)
+                        let col = match sc.skin {
+                            Skin::Cat => shade(sc, head, p, n, clamp01(ao[i]), inv),
+                            Skin::Fox => shade_fox(sc, head, p, n, clamp01(ao[i]), tail[i], inv),
+                            Skin::Orange => cam::shade(sc, head, p, n, clamp01(ao[i]), inv),
+                            Skin::Witch => phu_thuy::shade(sc, head, p, n, clamp01(ao[i]), inv, near_mat[i].0, near_mat[i].1, near_mat[i].2),
                         };
                         px = over(px, col, c);
                     }
@@ -651,14 +765,14 @@ impl Renderer {
 }
 
 /// Chồng màu (r,g,b 0..1) với độ phủ `a` lên pixel BGRA đã nhân alpha.
-fn over(dst: u32, c: (f32, f32, f32), a: f32) -> u32 {
+pub(crate) fn over(dst: u32, c: (f32, f32, f32), a: f32) -> u32 {
     if a <= 0.0 {
         return dst;
     }
     let k = 1.0 - a;
     let ch = |shift: u32, v: f32| {
         let d = ((dst >> shift) & 255) as f32;
-        (((d * k + v * a * 255.0) + 0.5) as u32).min(255) << shift
+        (((d * k + v.min(1.0) * a * 255.0) + 0.5) as u32).min(255) << shift
     };
     ch(24, 1.0) | ch(16, c.0) | ch(8, c.1) | ch(0, c.2)
 }
@@ -730,7 +844,7 @@ fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) -> (f32, f32,
                 let ph = lerp(0.066, 0.066, sc.face.pupil);
                 let pd = (((ex - lx) / pw).powi(2) + ((ey - ly) / ph).powi(2)).sqrt();
                 ic = mix(ic, (0.03, 0.025, 0.03), clamp01((1.0 - pd) * pw / aa + 0.5));
-                let hd = ((ex - lx - hl_side(head) * 0.030).powi(2) + (ey - ly - 0.036).powi(2)).sqrt();
+                let hd = ((ex - lx - light(head) * 0.030).powi(2) + (ey - ly - 0.036).powi(2)).sqrt();
                 ic = mix(ic, (1.0, 1.0, 1.0), clamp01((0.021 - hd) / aa + 0.5) * 0.95);
             }
             c = mix(c, ic, m);
@@ -746,7 +860,7 @@ fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) -> (f32, f32,
 }
 
 /// Đốm sáng trong mắt luôn nằm phía nguồn sáng (bên trái màn hình).
-fn hl_side(head: &Head) -> f32 {
+pub(crate) fn light(head: &Head) -> f32 {
     if head.s.x > 0.0 {
         -1.0
     } else {
@@ -825,7 +939,7 @@ fn shade_fox(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, tail: f32, inv: f32
             let pw = lerp(0.018, 0.046, sc.face.pupil);
             let pd = (((x0 * side - lx) / pw).powi(2) + ((y0 - ly) / 0.062).powi(2)).sqrt();
             ic = mix(ic, (0.10, 0.05, 0.08), ink((pd - 1.0) * pw));
-            let hd = ((x0 * side - lx - hl_side(head) * 0.026).powi(2) + (y0 - ly - 0.030).powi(2)).sqrt();
+            let hd = ((x0 * side - lx - light(head) * 0.026).powi(2) + (y0 - ly - 0.030).powi(2)).sqrt();
             ic = mix(ic, (1.0, 1.0, 1.0), ink(hd - 0.019) * 0.95);
             c = mix(c, ic, m);
         }

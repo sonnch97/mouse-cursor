@@ -1,8 +1,8 @@
 [package]
 name = "mouse-cursor"
-version = "1.5.0"
+version = "1.6.0"
 edition = "2021"
-description = "mouse-cursor: mèo đen hoặc hồ ly trắng chạy theo con trỏ chuột trên Windows"
+description = "mouse-cursor: mèo đen, hồ ly trắng, quả cam hoặc phù thủy nhỏ chạy theo con trỏ chuột trên Windows"
 build = "build.rs"
 
 [lib]

@@ -243,6 +243,23 @@ mod tests {
         assert!(!genuine(b"abcd", &m));
     }
 
+    /// Cần mạng: MOUSE_CURSOR_THU_KHO=ten/kho kiem_thu.exe --ignored ban_dang_phat_hanh
+    /// Tải đúng hai tệp mà app sẽ tải ở bản đang phát hành trên GitHub, rồi kiểm như app kiểm.
+    #[test]
+    #[ignore]
+    fn ban_dang_phat_hanh() {
+        let repo = std::env::var("MOUSE_CURSOR_THU_KHO").expect("đặt MOUSE_CURSOR_THU_KHO");
+        let at = format!("https://github.com/{repo}/releases");
+        let text = match http::get(&format!("{at}/latest/download/{MANIFEST}"), 1 << 16) {
+            Err(Fail::Status(404)) => return println!("{repo} chưa phát hành bản nào"),
+            r => r.unwrap(),
+        };
+        let m = Manifest::parse(&String::from_utf8_lossy(&text)).expect("cap-nhat.txt sai dạng");
+        let setup = http::get(&format!("{at}/download/v{}/{SETUP}", m.version), MAX_SETUP).unwrap();
+        println!("bản đang phát hành: {}, bộ cài {} byte", m.version, setup.len());
+        assert!(genuine(&setup, &m), "bộ cài không khớp cap-nhat.txt");
+    }
+
     #[test]
     fn thoi_thu_sau_vai_lan_hong() {
         let (a, b) = (Version(1, 5, 0), Version(1, 6, 0));

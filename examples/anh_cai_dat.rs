@@ -1,5 +1,5 @@
 //! Vẽ ảnh bên trái của bộ cài: cargo run --release --example anh_cai_dat -- cai-dat/anh.bmp
-use meo::{pose, render::*};
+use meo::{cam, phu_thuy, pose, render::*};
 
 // Khung ảnh của NSIS là 164 x 314 và được kéo theo tỉ lệ màn hình; vẽ to gấp rưỡi cho đỡ mờ
 const K: f32 = 1.5;
@@ -11,11 +11,15 @@ fn main() {
     // Nền kem, nhạt dần xuống dưới
     let mut img: Vec<[f32; 3]> = (0..W * H).map(|i| (i / W) as f32 / H as f32).map(|t| [253.0 - 9.0 * t, 241.0 - 16.0 * t, 230.0 - 22.0 * t]).collect();
     let mut r = Renderer::default();
-    let face = Face { open: 1.0, pupil: 0.62, look: (0.0, 0.0) };
-    for (skin, cx, cy, yaw) in [(Skin::Fox, 80.0, 136.0, 1.0f32), (Skin::Cat, 92.0, 276.0, 2.2)] {
-        let unit = 74.0 * K;
+    let face = Face { open: 1.0, pupil: 0.62, look: (0.0, 0.0), joy: 0.0 };
+    for (skin, cx, cy, yaw) in [(Skin::Witch, 82.0, 88.0, 1.0f32), (Skin::Fox, 64.0, 158.0, 1.0), (Skin::Orange, 104.0, 226.0, 2.1), (Skin::Cat, 72.0, 292.0, 1.0)] {
+        let unit = 56.0 * K;
         let (cx, cy): (f32, f32) = (cx * K, cy * K);
-        let p = pose::sit(0.4, 0.0);
+        let p = match skin {
+            Skin::Cat | Skin::Fox => pose::sit(0.4, 0.0),
+            Skin::Orange => cam::pose(0.4, &cam::Mix { sit: 1.0, ..Default::default() }, &Default::default()),
+            Skin::Witch => phu_thuy::pose(0.4, &phu_thuy::Mix { run: 0.25, ..Default::default() }, &Default::default()),
+        };
         let n = Renderer::window_size(unit);
         r.render(&Scene { skin, pose: &p, yaw, unit, sub: (0.0, 0.0), face, alpha: 1.0, ticks: None });
         let (x0, y0) = (cx - n as f32 * FEET.0, cy - n as f32 * FEET.1);
@@ -32,7 +36,7 @@ fn main() {
                 }
             }
         }
-        dot(&mut img, cx + if skin == Skin::Fox { 62.0 } else { -66.0 } * K, cy + 4.0 * K);
+        dot(&mut img, cx + if yaw < 1.5 { 50.0 } else { -50.0 } * K, cy + 6.0 * K);
     }
     let row = (W * 3 + 3) & !3;
     let mut b = b"BM".to_vec();

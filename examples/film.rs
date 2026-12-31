@@ -1,5 +1,5 @@
 //! Dựng cảnh xem trước bằng đúng phần vẽ và hành vi của app (không cần Windows):
-//! cargo run --release --example film -- ra.rgb [tỉ_lệ] [meo|holy]
+//! cargo run --release --example film -- ra.rgb [tỉ_lệ] [meo|ho_ly|qua_cam|phu_thuy]
 //! Xuất khung RGB thô 60 fps, ghép bằng ffmpeg. Xem `xem-truoc.sh`.
 use meo::{brain::*, cursor, math::smooth, render::*};
 
@@ -24,7 +24,7 @@ fn rr(r: [f32; 4], rad: f32, x: f32, y: f32) -> f32 {
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let scale: f32 = a.get(2).map(|s| s.parse().unwrap()).unwrap_or(1.0);
-    let skin = if a.get(3).is_some_and(|s| s == "holy") { Skin::Fox } else { Skin::Cat };
+    let skin = Skin::from_key(a.get(3).map_or("meo", |s| s));
     let (w, h) = ((W * scale) as usize & !1, (H * scale) as usize & !1);
     let mut back = vec![0u8; w * h * 3];
     for y in 0..h {
@@ -40,7 +40,7 @@ fn main() {
         }
     }
     let unit = 48.0 * scale;
-    let mut cat = Cat::new(7);
+    let mut cat = Cat::with_skin(7, skin);
     let mut ren = Renderer::default();
     let n = (32.0 * scale) as usize;
     let dot_img = cursor::draw(cursor::Kind::Dot, n, scale);

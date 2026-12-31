@@ -30,7 +30,7 @@ git init -b main
 git config user.name "TEN"
 git config user.email "12345678+TEN@users.noreply.github.com"
 git add .
-git commit -m "mouse-cursor 1.5.0"
+git commit -m "mouse-cursor 1.6.0"
 git remote add origin https://github.com/TEN/mouse-cursor.git
 git push -u origin main
 ```
@@ -51,9 +51,9 @@ Nếu **Thử trên Windows** có dấu đỏ thì khoan phát hành. Kéo xuố
 
 ### 1.5. Phát hành
 
-1. Vào kho, mở **Releases** ở cột bên phải. Bạn thấy **mouse-cursor 1.5.0** với nhãn **Draft**.
+1. Đăng nhập GitHub bằng đúng tài khoản có kho, vì người khác không thấy bản nháp. Vào kho, mở **Releases** ở cột bên phải. Bạn thấy bản mới, ví dụ **mouse-cursor 1.6.0**, với nhãn **Draft**.
 2. Tải `mouse-cursor-cai-dat.exe` trong đó về, cài thử trên máy bạn.
-3. Thấy ổn thì bấm hình cây bút, kéo xuống, bấm **Publish release**.
+3. Thấy ổn thì bấm hình cây bút ở góc phải bản nháp, kéo xuống cuối trang, bấm **Publish release**. Nút này chỉ có trong trang sửa.
 
 Từ lúc này ai cũng tải được. Hai đường dẫn để gửi cho người khác, luôn trỏ tới bản mới nhất:
 
@@ -78,7 +78,7 @@ Trước bản 1.5 app tên là Mèo Mun và kho tên `meo-mun`. Nếu bạn đ�
    git fetch origin
    git reset origin/main
    git add -A
-   git commit -m "mouse-cursor 1.5.0"
+   git commit -m "mouse-cursor 1.6.0"
    git push -u origin main
    ```
 
@@ -92,13 +92,13 @@ Trước bản 1.5 app tên là Mèo Mun và kho tên `meo-mun`. Nếu bạn đ�
 ## 3. Ra bản mới
 
 1. Chép mã mới vào thư mục `mouse-cursor`. Nhớ giữ lại thư mục ẩn `.git`.
-2. Trong `Cargo.toml`, tăng dòng `version`, ví dụ `1.5.0` thành `1.5.1`. Số mới phải lớn hơn số cũ thì app mới cập nhật.
-3. Trong `THAY-DOI.md`, thêm một mục `## 1.5.1` với vài gạch đầu dòng. Đây là lời giới thiệu trên trang tải và trong hộp thoại cập nhật.
+2. Trong `Cargo.toml`, tăng dòng `version`, ví dụ `1.6.0` thành `1.6.1`. Số mới phải lớn hơn số cũ thì app mới cập nhật.
+3. Trong `THAY-DOI.md`, thêm một mục `## 1.6.1` với vài gạch đầu dòng. Đây là lời giới thiệu trên trang tải và trong hộp thoại cập nhật.
 4. Đẩy lên:
 
    ```
    git add .
-   git commit -m "mouse-cursor 1.5.1"
+   git commit -m "mouse-cursor 1.6.1"
    git push
    ```
 
@@ -106,7 +106,7 @@ Trước bản 1.5 app tên là Mèo Mun và kho tên `meo-mun`. Nếu bạn đ�
 
 Máy đã cài sẽ tự hỏi GitHub mỗi ngày một lần, tải ngầm, rồi cài khi chuột và bàn phím yên 3 phút. Ai muốn có ngay thì bấm biểu tượng cạnh đồng hồ, chọn **Kiểm tra bản mới**.
 
-**Nên làm trước khi chia sẻ rộng:** cài 1.5.0, phát hành thử 1.5.1 (chỉ cần tăng số), rồi bấm **Kiểm tra bản mới** trên máy bạn. Đó là lần đầu việc cập nhật chạy qua GitHub thật.
+**Nên làm trước khi chia sẻ rộng:** cài bản đang phát hành, phát hành bản kế tiếp, rồi bấm **Kiểm tra bản mới** trên máy bạn. Đó là lần đầu việc cập nhật chạy qua GitHub thật.
 
 **Lỡ phát hành bản lỗi:** vào **Releases** xoá bản đó để máy khác không tải nữa, rồi phát hành bản sửa với số lớn hơn. App không tự lùi về số nhỏ hơn.
 

@@ -43,8 +43,7 @@ const ID_QUIT: usize = 14;
 const ID_CHECK: usize = 15;
 const ID_AUTO: usize = 16;
 const ID_SIZE: usize = 20; // 20..23
-const ID_SKIN_CAT: usize = 30;
-const ID_SKIN_FOX: usize = 31;
+const ID_SKIN: usize = 30; // cộng thứ tự trong Skin::ALL
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
@@ -228,7 +227,7 @@ unsafe fn run(just_updated: bool) {
     // Bật tiến trình canh TRƯỚC khi đụng vào con trỏ hệ thống
     let guarded = spawn_guard();
     let app = App {
-        cat: Cat::new(seed),
+        cat: Cat::with_skin(seed, set.skin),
         ren: Renderer::default(),
         set,
         guarded,
@@ -267,9 +266,9 @@ unsafe fn run(just_updated: bool) {
             Some((
                 "mouse-cursor đã chạy",
                 if a.hotkey {
-                    "Bấm Ctrl+Alt+M để bật/tắt nhanh. Muốn thoát hẳn, bấm biểu tượng mèo cạnh đồng hồ rồi chọn Thoát.".into()
+                    "Bấm Ctrl+Alt+M để bật/tắt nhanh. Muốn thoát hẳn, bấm biểu tượng cạnh đồng hồ rồi chọn Thoát.".into()
                 } else {
-                    "Muốn tắt, bấm biểu tượng mèo cạnh đồng hồ rồi chọn Thoát.".to_string()
+                    "Muốn tắt, bấm biểu tượng cạnh đồng hồ rồi chọn Thoát.".to_string()
                 },
             ))
         } else {
@@ -554,10 +553,11 @@ impl App {
                 PostMessageW(self.ctrl, WM_CLOSE, 0, 0);
             },
             s if (ID_SIZE..ID_SIZE + 4).contains(&s) => self.set.size = s - ID_SIZE,
-            ID_SKIN_CAT | ID_SKIN_FOX => {
-                let skin = if id == ID_SKIN_FOX { Skin::Fox } else { Skin::Cat };
+            s if (ID_SKIN..ID_SKIN + Skin::ALL.len()).contains(&s) => {
+                let skin = Skin::ALL[s - ID_SKIN];
                 if skin != self.set.skin {
                     self.set.skin = skin;
+                    self.cat.skin = skin;
                     self.cat.appear();
                     self.draw_tray_icon();
                 }
@@ -695,15 +695,16 @@ unsafe fn open_menu(hwnd: HWND) {
     let menu = CreatePopupMenu();
     let sizes = CreatePopupMenu();
     let skins = CreatePopupMenu();
-    let who = set.name();
+    let who = set.skin.names().1;
     let add = |m: HMENU, id: usize, on: bool, text: &str| {
         AppendMenuW(m, MF_STRING | if on { MF_CHECKED } else { 0 }, id, wide(text).as_ptr());
     };
     for (i, name) in ["Nhỏ", "Vừa", "Lớn", "Rất lớn"].iter().enumerate() {
         add(sizes, ID_SIZE + i, set.size == i, name);
     }
-    add(skins, ID_SKIN_CAT, set.skin == Skin::Cat, "Mèo đen");
-    add(skins, ID_SKIN_FOX, set.skin == Skin::Fox, "Hồ ly trắng");
+    for (i, k) in Skin::ALL.into_iter().enumerate() {
+        add(skins, ID_SKIN + i, set.skin == k, k.names().0);
+    }
     let key = if hotkey { "\tCtrl+Alt+M" } else { "" };
     add(menu, ID_TOGGLE, false, &if paused { format!("Gọi {who} ra{key}") } else { format!("Cho {who} nghỉ{key}") });
     AppendMenuW(menu, MF_SEPARATOR, 0, null());

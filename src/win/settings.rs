@@ -31,7 +31,7 @@ impl Settings {
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             match (k.trim(), v.trim()) {
-                ("nhan_vat", v) => s.skin = if v == "ho_ly" { Skin::Fox } else { Skin::Cat },
+                ("nhan_vat", v) => s.skin = Skin::from_key(v),
                 ("co_meo", v) => s.size = v.parse().unwrap_or(1).min(3),
                 ("cham_den", v) => s.dot = v != "0",
                 ("an_khi_nhap_chu", v) => s.hide_on_text = v != "0",
@@ -50,7 +50,7 @@ impl Settings {
         }
         let mut text = format!(
             "nhan_vat={}\nco_meo={}\ncham_den={}\nan_khi_nhap_chu={}\ntu_cap_nhat={}\nkiem_lan_cuoi={}\n",
-            if self.skin == Skin::Fox { "ho_ly" } else { "meo" },
+            self.skin.key(),
             self.size,
             self.dot as u8,
             self.hide_on_text as u8,
@@ -61,13 +61,6 @@ impl Settings {
             text += &format!("da_thu={v} {n}\n");
         }
         let _ = std::fs::write(p, text);
-    }
-    /// Tên gọi trong menu.
-    pub fn name(&self) -> &'static str {
-        match self.skin {
-            Skin::Cat => "mèo",
-            Skin::Fox => "hồ ly",
-        }
     }
     pub fn scale(&self) -> f32 {
         [0.75, 1.0, 1.4, 2.0][self.size.min(3)]

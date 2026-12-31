@@ -8,9 +8,19 @@ pub fn draw(skin: Skin, n: usize) -> Vec<u32> {
     let (zoom, up) = match skin {
         Skin::Cat => (0.80, 0.085),
         Skin::Fox => (0.92, 0.115),
+        Skin::Orange => (1.04, 0.085),
+        Skin::Witch => (0.87, 0.145),
     };
     let unit = n as f32 / zoom;
     let mut p = pose::locomotion(0.0, 0.0, 0.0, 0.0);
+    match skin {
+        Skin::Cat | Skin::Fox => {}
+        Skin::Orange => p = crate::cam::pose(0.0, &Default::default(), &Default::default()),
+        Skin::Witch => {
+            p = crate::phu_thuy::pose(0.0, &Default::default(), &Default::default());
+            p.fan = 0.0;
+        }
+    }
     // Chỉ lấy cái đầu: giấu thân, chân, đuôi vào trong đầu
     let h = p.head;
     for v in [&mut p.pelvis, &mut p.mid, &mut p.chest] {
@@ -20,13 +30,15 @@ pub fn draw(skin: Skin, n: usize) -> Vec<u32> {
     for l in p.legs.iter_mut() {
         (l.hip, l.foot, l.r) = (h, h - v3(0.055, 0.0, 0.0), 0.05);
     }
-    for t in p.tail.iter_mut().chain(p.brush.iter_mut()) {
-        *t = h;
+    if matches!(skin, Skin::Cat | Skin::Fox) {
+        for t in p.tail.iter_mut().chain(p.brush.iter_mut()) {
+            *t = h;
+        }
     }
     p.head_f = v3(0.93, 0.36, 0.0);
     p.head_u = v3(-0.36, 0.93, 0.0);
     let mut r = Renderer::default();
-    let face = Face { open: 1.0, pupil: 0.8, look: (0.0, 0.0) };
+    let face = Face { open: 1.0, pupil: 0.8, look: (0.0, 0.0), joy: 0.0 };
     r.render(&Scene { skin, pose: &p, yaw: std::f32::consts::FRAC_PI_2, unit, sub: (0.0, 0.0), face, alpha: 1.0, ticks: None });
     let (sp, cp) = PITCH.sin_cos();
     let cx = r.size as f32 * FEET.0;

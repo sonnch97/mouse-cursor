@@ -1,8 +1,8 @@
-//! Xem từng khung một động tác từ nhiều hướng: vo <tệp.rgb> <nút 0|1|2> [holy]
+//! Xem từng khung một động tác từ nhiều hướng: vo <tệp.rgb> <nút 0|1|2> [meo|ho_ly|...]
 use meo::{brain::*, cursor, render::*};
 fn main() {
     let a: Vec<String> = std::env::args().collect();
-    let skin = if a.get(3).is_some() { Skin::Fox } else { Skin::Cat };
+    let skin = Skin::from_key(a.get(3).map_or("meo", |s| s));
     let b: usize = a[2].parse().unwrap();
     let (u, dt) = (72.0f32, 1.0 / 60.0);
     let n = Renderer::window_size(u);
@@ -10,7 +10,7 @@ fn main() {
     let mut img = vec![240u8; cols * n * rows * n * 3];
     let dot_img = cursor::draw(cursor::Kind::Dot, 48, 1.5);
     for row in 0..rows {
-        let mut cat = Cat::new(3);
+        let mut cat = Cat::with_skin(3, skin);
         let ang = [0.05f32, 0.7, 1.57, 2.6, 4.0, 4.9][row];
         let step = |cat: &mut Cat, d: (f32, f32), p: bool, h: bool| {
             let mut i = Input { dt, dot: d, unit: u, show: true, ..Default::default() };

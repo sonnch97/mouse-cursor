@@ -47,7 +47,7 @@ VIAddVersionKey LegalCopyright ""
 !define MUI_ABORTWARNING
 
 !define MUI_WELCOMEPAGE_TITLE "Cài ${TEN} ${BAN}"
-!define MUI_WELCOMEPAGE_TEXT "Con trỏ chuột thành một chấm đen nhỏ, có mèo đen hoặc hồ ly trắng chạy theo.$\r$\n$\r$\nApp cài cho riêng bạn, không cần quyền quản trị. Nếu ${TEN} đang chạy, bộ cài sẽ tắt giúp.$\r$\n$\r$\nBấm Cài đặt để bắt đầu."
+!define MUI_WELCOMEPAGE_TEXT "Con trỏ chuột thành một chấm đen nhỏ, có mèo đen, hồ ly trắng, quả cam hoặc phù thủy nhỏ chạy theo.$\r$\n$\r$\nApp cài cho riêng bạn, không cần quyền quản trị. Nếu ${TEN} đang chạy, bộ cài sẽ tắt giúp.$\r$\n$\r$\nBấm Cài đặt để bắt đầu."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !define MUI_FINISHPAGE_TITLE "Đã cài xong ${TEN}"

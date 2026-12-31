@@ -35,6 +35,22 @@ pub struct Pose {
     pub fan_axis: V3,
     /// 0 = dựng tai bình thường, 1 = cụp tai ra sau.
     pub ears_back: f32,
+    /// Quả cam: ép xuống (dương) hay kéo dài (âm).
+    pub squash: f32,
+    /// Phù thủy: đũa và sao phép.
+    pub fx: Fx,
+}
+
+/// Hiệu ứng đi kèm dáng; không trộn mà lấy của dáng đầu tiên.
+#[derive(Clone, Copy, Default)]
+pub struct Fx {
+    /// Cây đũa ở tay trái, tay phải (0 = cất đi) và hướng chỉ.
+    pub wand: [f32; 2],
+    pub wand_dir: [V3; 2],
+    /// Sao rơi lại sau chổi, sao bay quanh người.
+    pub trail: f32,
+    pub orbit: f32,
+    pub clock: f32,
 }
 
 impl Pose {
@@ -43,7 +59,7 @@ impl Pose {
         for v in [&mut p.pelvis, &mut p.mid, &mut p.chest, &mut p.head, &mut p.head_f, &mut p.head_u, &mut p.fan_axis] {
             *v = *v * w;
         }
-        for r in [&mut p.r_pelvis, &mut p.r_mid, &mut p.r_chest, &mut p.ears_back, &mut p.fan] {
+        for r in [&mut p.r_pelvis, &mut p.r_mid, &mut p.r_chest, &mut p.ears_back, &mut p.fan, &mut p.squash] {
             *r *= w;
         }
         for l in p.legs.iter_mut() {
@@ -77,6 +93,7 @@ impl Pose {
             self.brush[i] = self.brush[i] + o.brush[i];
         }
         self.fan += o.fan;
+        self.squash += o.squash;
         self.fan_axis = self.fan_axis + o.fan_axis;
     }
     /// Trộn nhiều dáng theo trọng số.
@@ -204,6 +221,8 @@ pub fn locomotion(t: f32, phase: f32, amp: f32, run: f32) -> Pose {
         fan: lerp(1.15, 0.50, run),
         fan_axis: v3(1.0, 0.0, 0.0),
         ears_back: run * 0.7,
+        squash: 0.0,
+        fx: Fx::default(),
     }
 }
 
@@ -258,6 +277,8 @@ pub fn sit(t: f32, wash: f32) -> Pose {
         fan: 1.25,
         fan_axis: v3(1.0, 0.0, 0.0),
         ears_back: 0.0,
+        squash: 0.0,
+        fx: Fx::default(),
     };
     p.turn_head(0.30 * wash, -0.30 * wash, 0.12 * wash);
     p
@@ -305,6 +326,8 @@ pub fn ball(ang: f32) -> Pose {
         fan: 0.42,
         fan_axis: dir(208.0),
         ears_back: 0.35,
+        squash: 0.0,
+        fx: Fx::default(),
     };
     p.snap_to_ground();
     p
@@ -342,6 +365,8 @@ pub fn sleep(t: f32) -> Pose {
         fan: 0.34,
         fan_axis: v3(0.0, 1.0, 0.0),
         ears_back: 0.25,
+        squash: 0.0,
+        fx: Fx::default(),
     };
     p.fix_head();
     p
@@ -359,7 +384,11 @@ impl Pose {
 
     /// Nâng cả người lên `h`.
     pub fn lift(&mut self, h: f32) {
-        let d = v3(0.0, h, 0.0);
+        self.lift_by(v3(0.0, h, 0.0), true);
+    }
+
+    /// Dời cả người; `brush` = false khi `brush` ghi trong hệ của đầu.
+    pub(crate) fn lift_by(&mut self, d: V3, brush: bool) {
         self.pelvis = self.pelvis + d;
         self.mid = self.mid + d;
         self.chest = self.chest + d;
@@ -368,8 +397,13 @@ impl Pose {
             l.hip = l.hip + d;
             l.foot = l.foot + d;
         }
-        for t in self.tail.iter_mut().chain(self.brush.iter_mut()) {
+        for t in self.tail.iter_mut() {
             *t = *t + d;
+        }
+        if brush {
+            for t in self.brush.iter_mut() {
+                *t = *t + d;
+            }
         }
     }
 

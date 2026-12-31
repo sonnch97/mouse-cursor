@@ -357,6 +357,24 @@ mod thu {
 
         r.check(close(), "Thoát app");
         cursor(&mut r, wait(5, || arrow() == before), "Thoát thì mũi tên trở lại");
+        // Mở app với từng nhân vật khác, xem có đọc đúng tuỳ chọn và vẽ ra không
+        for (key, name) in [("meo", "Mèo đen"), ("qua_cam", "Quả cam"), ("phu_thuy", "Phù thủy nhỏ")] {
+            let text = std::fs::read_to_string(&options).unwrap_or_default();
+            let rest: String = text.lines().filter(|l| !l.starts_with("nhan_vat=")).map(|l| format!("{l}\n")).collect();
+            std::fs::write(&options, format!("nhan_vat={key}\n{rest}")).unwrap();
+            let empty = grab();
+            let up = start() && wait(10, || {
+                nudge(3, 2);
+                unsafe { IsWindowVisible(window("mouse-cursor.ConMeo")) != 0 }
+            });
+            std::thread::sleep(Duration::from_millis(1500));
+            let shot = grab();
+            save(&shot, &here.join(format!("man-hinh-{key}.bmp")));
+            let n = if up { painted(&empty, &shot) } else { 0 };
+            let kept = std::fs::read_to_string(&options).is_ok_and(|t| t.contains(&format!("nhan_vat={key}\n")));
+            r.check(close() && kept && n > 400, &format!("{name} được vẽ ra thật ({n} pixel)"));
+        }
+
         r.check(start(), "Mở lại");
         cursor(&mut r, wait(5, || arrow() != before), "Lại thành chấm đen");
         unsafe {

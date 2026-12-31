@@ -1,13 +1,24 @@
 #!/bin/sh
-# Dựng lại ảnh động xem trước: ./xem-truoc.sh [tệp.gif] [meo|holy] (cần cargo, ffmpeg và một phông có dấu tiếng Việt)
+# Dựng lại ảnh động xem trước: ./xem-truoc.sh [tệp.gif] [meo|ho_ly|qua_cam|phu_thuy] (cần cargo, ffmpeg và một phông có dấu tiếng Việt)
 set -e
 cd "$(dirname "$0")"
 FONT="${FONT:-$(fc-match -f '%{file}' 'sans:lang=vi')}"
 TMP="$(mktemp -d)"
 WHO="${2:-meo}"
-if [ "$WHO" = holy ]; then CON="hồ ly"; NEN="Nhân vật hồ ly trắng, đổi trong menu"; else CON="mèo"; NEN="Nền tối vẫn rõ nhờ viền trắng"; fi
+CHAY='Chạy theo chuột'; RANH='Chuột đứng yên thì lăn tròn'
+TRAI='Chuột trái\: đập chân trái'; PHAI='Chuột phải\: đập chân phải'; GIUA='Nút giữa\: vồ bằng hai chân'
+case "$WHO" in
+  meo) CON="mèo"; NEN="Nền tối vẫn rõ nhờ viền trắng" ;;
+  ho_ly) CON="hồ ly"; NEN="Nhân vật hồ ly trắng, đổi trong menu" ;;
+  qua_cam) CON="quả cam"; NEN="Nhân vật quả cam, đổi trong menu"
+    CHAY='Lăn theo chuột'; RANH='Chuột đứng yên thì xoay tít'
+    TRAI='Chuột trái\: đập tay trái'; PHAI='Chuột phải\: đập tay phải'; GIUA='Nút giữa\: nhảy lên, giáng hai tay' ;;
+  phu_thuy) CON="phù thủy"; NEN="Nhân vật phù thủy nhỏ, đổi trong menu"
+    CHAY='Bay theo chuột'; RANH='Chuột đứng yên thì nhào lộn'
+    TRAI='Chuột trái\: vung đũa tay trái'; PHAI='Chuột phải\: vung đũa tay phải'; GIUA='Nút giữa\: vọt lên gọi vòng sao' ;;
+esac
 S=$(cargo run -q --release --example film -- "$TMP/f.rgb" 1.2 "$WHO")
 cap() { printf "drawtext=fontfile=%s:text='%s':fontsize=20:fontcolor=0x55565c:x=24:y=20:enable='between(t,%s,%s)'" "$FONT" "$3" "$1" "$2"; }
 ffmpeg -v error -f rawvideo -pix_fmt rgb24 -s "$S" -r 60 -i "$TMP/f.rgb" -vf \
-"$(cap 0 5 'Chạy theo chuột'),$(cap 5.02 8.9 'Chuột đứng yên thì lăn tròn'),$(cap 9.6 11.75 'Chuột trái\: đập chân trái'),$(cap 11.77 13.8 'Chuột phải\: đập chân phải'),$(cap 13.82 16.8 'Nút giữa\: vồ bằng hai chân'),$(cap 16.82 19.2 "Ô nhập chữ thì $CON ẩn đi"),$(cap 19.22 24 "$NEN"),fps=${FPS:-25},split[a][b];[a]palettegen=max_colors=128:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+"$(cap 0 5 "$CHAY"),$(cap 5.02 8.9 "$RANH"),$(cap 9.6 11.75 "$TRAI"),$(cap 11.77 13.8 "$PHAI"),$(cap 13.82 16.8 "$GIUA"),$(cap 16.82 19.2 "Ô nhập chữ thì $CON ẩn đi"),$(cap 19.22 24 "$NEN"),fps=${FPS:-25},split[a][b];[a]palettegen=max_colors=128:stats_mode=full[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
 -y "${1:-xem-truoc.gif}"
