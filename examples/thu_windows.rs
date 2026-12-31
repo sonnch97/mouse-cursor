@@ -30,6 +30,7 @@ mod thu {
     use windows_sys::Win32::System::LibraryLoader::*;
     use windows_sys::Win32::System::Registry::*;
     use windows_sys::Win32::System::Threading::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
     const UNINSTALL: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\mouse-cursor";
@@ -138,6 +139,62 @@ mod thu {
         }
     }
 
+    fn pointer() -> CURSORINFO {
+        unsafe {
+            let mut c: CURSORINFO = std::mem::zeroed();
+            c.cbSize = std::mem::size_of::<CURSORINFO>() as u32;
+            GetCursorInfo(&mut c);
+            c
+        }
+    }
+    /// Đẩy chuột đi một đoạn như người dùng. Máy không gắn chuột thì Windows giấu con trỏ cho tới lúc này.
+    fn nudge(dx: i32, dy: i32) {
+        unsafe {
+            let mut i: INPUT = std::mem::zeroed();
+            i.r#type = INPUT_MOUSE;
+            i.Anonymous.mi.dx = dx;
+            i.Anonymous.mi.dy = dy;
+            i.Anonymous.mi.dwFlags = MOUSEEVENTF_MOVE;
+            SendInput(1, &i, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    /// Chụp màn hình kèm con trỏ ra tệp .bmp để xem tận mắt.
+    fn screenshot(path: &Path) {
+        unsafe {
+            let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
+            let screen = GetDC(null_mut());
+            let dc = CreateCompatibleDC(screen);
+            let mut bi: BITMAPINFO = std::mem::zeroed();
+            bi.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+            (bi.bmiHeader.biWidth, bi.bmiHeader.biHeight, bi.bmiHeader.biPlanes, bi.bmiHeader.biBitCount) = (w, h, 1, 32);
+            let mut bits = null_mut();
+            let b = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+            let old = SelectObject(dc, b);
+            BitBlt(dc, 0, 0, w, h, screen, 0, 0, SRCCOPY | CAPTUREBLT);
+            let c = pointer();
+            if c.flags & CURSOR_SHOWING != 0 {
+                let mut i: ICONINFO = std::mem::zeroed();
+                GetIconInfo(c.hCursor, &mut i);
+                DrawIconEx(dc, c.ptScreenPos.x - i.xHotspot as i32, c.ptScreenPos.y - i.yHotspot as i32, c.hCursor, 0, 0, 0, null_mut(), DI_NORMAL);
+                DeleteObject(i.hbmMask);
+                DeleteObject(i.hbmColor);
+            }
+            GdiFlush();
+            let n = (w * h * 4) as usize;
+            let mut f = b"BM".to_vec();
+            for v in [54 + n as u32, 0, 54, 40, w as u32, h as u32, 1 | 32 << 16, 0, n as u32, 0, 0, 0, 0] {
+                f.extend(v.to_le_bytes());
+            }
+            f.extend(std::slice::from_raw_parts(bits as *const u8, n));
+            let _ = std::fs::write(path, f);
+            SelectObject(dc, old);
+            DeleteObject(b);
+            DeleteDC(dc);
+            ReleaseDC(null_mut(), screen);
+        }
+    }
+
     fn serve(new_setup: Vec<u8>) {
         let l = std::net::TcpListener::bind("127.0.0.1:8765").expect("cổng 8765 đang bận");
         std::thread::spawn(move || {
@@ -232,7 +289,23 @@ mod thu {
             Command::new(&exe).current_dir(&roaming).spawn().is_ok() && wait(15, || running() != 0)
         };
         r.check(start(), "Mở app");
-        r.check(wait(10, || unsafe { IsWindowVisible(window("mouse-cursor.ConMeo")) != 0 }), "Mèo hiện trên màn hình");
+        let hidden = pointer().flags;
+        unsafe { SetCursorPos(500, 400) };
+        nudge(-40, -30);
+        let seen = wait(10, || {
+            nudge(3, 2);
+            unsafe { IsWindowVisible(window("mouse-cursor.ConMeo")) != 0 }
+        });
+        let c = pointer();
+        println!("  con trỏ: cờ {hidden} trước khi đẩy chuột, {} sau đó, ở ({}, {}); máy có chuột: {}", c.flags, c.ptScreenPos.x, c.ptScreenPos.y, unsafe { GetSystemMetrics(SM_MOUSEPRESENT) });
+        if !seen && c.flags & CURSOR_SHOWING == 0 {
+            // Con trỏ bị giấu thì app cũng giấu con vật, đúng như khi xem phim
+            r.add('-', "Con vật hiện trên màn hình (máy này không gắn chuột, Windows đang giấu con trỏ)");
+        } else {
+            r.check(seen, "Con vật hiện trên màn hình");
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        screenshot(&here.join("man-hinh.bmp"));
         cursor(&mut r, wait(5, || arrow() != before), "Mũi tên đổi thành chấm đen");
 
         let first = running();

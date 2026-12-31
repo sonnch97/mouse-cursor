@@ -81,6 +81,13 @@ jobs:
             cat dist-thu/ket-qua.txt || echo 'Không chạy được tới cuối, xem nhật ký của bước đầu.'
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: ket-qua-thu
+          path: |
+            dist-thu/ket-qua.txt
+            dist-thu/man-hinh.bmp
 
   nhap:
     name: Để sẵn bản nháp ở Releases
