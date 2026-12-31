@@ -2,6 +2,11 @@
 
 Mỗi bản một mục `## số.bản`. Khi phát hành, mục của bản đó thành lời giới thiệu trên trang tải, và các gạch đầu dòng hiện trong hộp thoại cập nhật của app.
 
+## 1.9.0
+
+- Thêm chuột hồng tai tròn, đuôi dài: lon ton chạy theo, rảnh thì gặm phô mai hoặc đuổi theo đuôi mình, click thì đập tay văng vụn phô mai.
+- Chuột hồng cũng có sáu phản ứng: giật mình thì đuôi gấp khúc, thích thì đuôi uốn thành hình tim.
+
 ## 1.8.0
 
 - Thêm người máy: nhảy bằng chân lò xo, rảnh thì xoay đầu, vặn núm mở nhạc, click thì phóng càng toé tia điện.

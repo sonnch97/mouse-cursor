@@ -1,5 +1,5 @@
 //! Dựng cảnh xem trước bằng đúng phần vẽ và hành vi của app (không cần Windows):
-//! cargo run --release --example film -- ra.rgb [tỉ_lệ] [meo|ho_ly|qua_cam|phu_thuy|nguoi_may]
+//! cargo run --release --example film -- ra.rgb [tỉ_lệ] [meo|ho_ly|qua_cam|phu_thuy|nguoi_may|chuot_hong]
 //! Xuất khung RGB thô 60 fps, ghép bằng ffmpeg. Xem `xem-truoc.sh`.
 use meo::{brain::*, cursor, math::smooth, render::*};
 

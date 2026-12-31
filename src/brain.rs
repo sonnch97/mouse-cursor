@@ -2,6 +2,7 @@
 use crate::math::*;
 use crate::pose::{self, Aura, Pose};
 use crate::cam;
+use crate::chuot;
 use crate::nguoi_may;
 use crate::phu_thuy;
 use crate::tam_trang::{Mood, Sense};
@@ -106,6 +107,7 @@ pub struct Cat {
     cam: cam::Motion,
     fly: phu_thuy::Motion,
     bot: nguoi_may::Motion,
+    rat: chuot::Motion,
     t: f32,
     feet: (f32, f32),
     vel: (f32, f32),
@@ -171,6 +173,7 @@ fn ring(skin: Skin, dx: f32, dy: f32) -> f32 {
         Skin::Orange => (0.76, 1.20, 0.50),
         Skin::Witch => (0.90, 1.26, 0.42),
         Skin::Robot => (0.80, 1.28, 0.46),
+        Skin::Mouse => (0.92, 1.12, 0.52),
     };
     let ry = if dy < 0.0 { up } else { under };
     1.0 / ((dx / rx).powi(2) + (dy / ry).powi(2)).sqrt().max(1e-4)
@@ -201,6 +204,7 @@ impl Cat {
             cam: cam::Motion::default(),
             fly: phu_thuy::Motion::default(),
             bot: nguoi_may::Motion::default(),
+            rat: chuot::Motion::default(),
             t: 0.0,
             feet: (0.0, 0.0),
             vel: (0.0, 0.0),
@@ -626,6 +630,7 @@ impl Cat {
             Skin::Orange => self.orange(&now),
             Skin::Witch => self.witch(&now),
             Skin::Robot => self.robot(&now),
+            Skin::Mouse => self.mouse(&now),
         };
 
         // Giật mình thì nảy lên một cái rồi một cái nhỏ
@@ -633,7 +638,7 @@ impl Cat {
             let (a, b) = (clamp01(self.mood_t / 0.34), clamp01((self.mood_t - 0.34) / 0.18));
             let h = 0.40 * 4.0 * a * (1.0 - a) + 0.07 * 4.0 * b * (1.0 - b);
             match self.skin {
-                Skin::Cat | Skin::Fox => p.lift(h),
+                Skin::Cat | Skin::Fox | Skin::Mouse => p.lift(h),
                 Skin::Orange => cam::lift(&mut p, h),
                 Skin::Witch | Skin::Robot => p.lift_by(v3(0.0, h, 0.0), false),
             }
@@ -668,7 +673,7 @@ impl Cat {
         self.joy += (glee - self.joy) * ease(16.0, dt);
         let squint = match self.skin {
             Skin::Orange => 1.0,
-            Skin::Robot => 0.0,
+            Skin::Robot | Skin::Mouse => 0.0,
             _ => 0.45,
         };
         let feel = |m: Mood| feel_of(&self.w_mood, m);
@@ -720,6 +725,7 @@ impl Cat {
             Skin::Orange => self.cam.lively(),
             Skin::Witch => self.fly.lively(),
             Skin::Robot => self.bot.lively(),
+            Skin::Mouse => self.rat.lively(),
         }
     }
 
@@ -899,6 +905,45 @@ impl Cat {
         }
         let hold = feel_of(&self.w_mood, Mood::Dragged);
         nguoi_may::twist(&mut p, &self.bot, 1.0 - 0.6 * hold);
+        (p, yaw)
+    }
+
+    /// Chuột, kèm hướng đứng. Cách đập và vồ dùng chung với mèo.
+    fn mouse(&mut self, n: &Now) -> (Pose, f32) {
+        let spin = (self.act == Act::Roll && !n.in_slap && !self.moving).then_some(self.roll * 1.5);
+        let show_face = matches!(self.mood, Some(m) if m != Mood::Dragged);
+        let lounge = (matches!(self.act, Act::Sit | Act::Wash) || show_face) && !self.moving && !n.in_slap;
+        self.rat.step(n.dt, n.speed, self.yaw, spin, lounge);
+        let yaw = wrap_pi(self.yaw - self.rat.spin + self.rat.turn);
+        let x = chuot::Mix { amp: self.amp, run: self.run, sit: self.w_sit, wash: self.w_wash, chase: self.w_ball, sleep: self.w_sleep, mood: self.w_mood, mood_t: self.mood_t };
+        let mut p = chuot::pose(self.t, &x, &self.rat);
+        let moody = self.w_mood.iter().sum::<f32>().min(1.0);
+        let free = (1.0 - self.w_sit - self.w_ball - self.w_sleep - moody).max(0.0);
+        let (aside, pitch, tilt) = self.head_turn(n);
+        p.turn_head(aside * free, pitch * free * 0.7, tilt * free);
+        let pounce = &self.pounce;
+        if n.in_slap {
+            let toward = (n.e.0 * n.e.0 + n.e.1 * n.e.1).sqrt().max(0.1);
+            let aim = |side: f32| {
+                let sh = p.chest + v3(0.14, -0.10, 0.09 * side);
+                screen_to_reach(n.dot.0 - n.e.0 / toward * 0.10, n.dot.1 - n.e.1 / toward * 0.10, yaw, sh, 0.55)
+            };
+            let [l, r] = self.solo_paws();
+            p.slap([l.down, r.down], [l.up, r.up], [aim(-1.0), aim(1.0)], [-1.0, 1.0].map(|side| wave_point(yaw, side)));
+            // Mõm dài nên phải ngẩng lên cho khỏi che tay và chấm
+            chuot::chin_up(&mut p, l.down.max(r.down));
+        }
+        if self.pouncing() {
+            let across = (-yaw.sin(), yaw.cos() * PITCH.sin());
+            let aim = |side: f32| {
+                let sh = p.chest + v3(0.16, -0.10, 0.09 * side);
+                screen_to_reach(n.dot_shown.0 + across.0 * 0.17 * side, n.dot_shown.1 + across.1 * 0.17 * side, yaw, sh, 0.50)
+            };
+            let target = [aim(-1.0), aim(1.0)];
+            chuot::pounce(&mut p, pounce.crouch, pounce.air, pounce.land, target, self.t);
+            p.lift(pounce.height);
+        }
+        chuot::tuck_tail(&mut p);
         (p, yaw)
     }
 

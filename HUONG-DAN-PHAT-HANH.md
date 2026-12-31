@@ -30,7 +30,7 @@ git init -b main
 git config user.name "TEN"
 git config user.email "12345678+TEN@users.noreply.github.com"
 git add .
-git commit -m "mouse-cursor 1.8.0"
+git commit -m "mouse-cursor 1.9.0"
 git remote add origin https://github.com/TEN/mouse-cursor.git
 git push -u origin main
 ```
@@ -51,7 +51,7 @@ Nếu **Thử trên Windows** có dấu đỏ thì khoan phát hành. Kéo xuố
 
 ### 1.5. Phát hành
 
-1. Đăng nhập GitHub bằng đúng tài khoản có kho, vì người khác không thấy bản nháp. Vào kho, mở **Releases** ở cột bên phải. Bạn thấy bản mới, ví dụ **mouse-cursor 1.8.0**, với nhãn **Draft**.
+1. Đăng nhập GitHub bằng đúng tài khoản có kho, vì người khác không thấy bản nháp. Vào kho, mở **Releases** ở cột bên phải. Bạn thấy bản mới, ví dụ **mouse-cursor 1.9.0**, với nhãn **Draft**.
 2. Tải `mouse-cursor-cai-dat.exe` trong đó về, cài thử trên máy bạn.
 3. Thấy ổn thì bấm hình cây bút ở góc phải bản nháp, kéo xuống cuối trang, bấm **Publish release**. Nút này chỉ có trong trang sửa.
 
@@ -78,7 +78,7 @@ Trước bản 1.5 app tên là Mèo Mun và kho tên `meo-mun`. Nếu bạn đ�
    git fetch origin
    git reset origin/main
    git add -A
-   git commit -m "mouse-cursor 1.8.0"
+   git commit -m "mouse-cursor 1.9.0"
    git push -u origin main
    ```
 
@@ -92,7 +92,7 @@ Trước bản 1.5 app tên là Mèo Mun và kho tên `meo-mun`. Nếu bạn đ�
 ## 3. Ra bản mới
 
 1. Chép mã mới vào thư mục `mouse-cursor`. Nhớ giữ lại thư mục ẩn `.git`.
-2. Trong `Cargo.toml`, tăng dòng `version`, ví dụ `1.8.0` thành `1.8.1`. Số mới phải lớn hơn số cũ thì app mới cập nhật.
+2. Trong `Cargo.toml`, tăng dòng `version`, ví dụ `1.9.0` thành `1.9.1`. Số mới phải lớn hơn số cũ thì app mới cập nhật.
 3. Trong `THAY-DOI.md`, thêm một mục `## 1.6.1` với vài gạch đầu dòng. Đây là lời giới thiệu trên trang tải và trong hộp thoại cập nhật.
 4. Đẩy lên:
 

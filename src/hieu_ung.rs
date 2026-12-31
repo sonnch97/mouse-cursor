@@ -239,6 +239,96 @@ pub(crate) fn zap(buf: &mut [u32], size: usize, unit: f32, cx: f32, cy: f32, k: 
     }
 }
 
+/// Miếng phô mai tam giác có lỗ.
+fn cheese(x: f32, y: f32) -> (f32, Rgb) {
+    let d = poly(&[(-0.92, 0.10), (0.62, -0.68), (0.92, -0.14), (0.92, 0.60), (-0.92, 0.60)], x, y) - 0.05;
+    let cut = 0.10 - (x + 0.92) * 0.13; // mép giữa mặt trên và mặt trước
+    let hole = |cx: f32, cy: f32, r: f32| len(x - cx, y - cy) < r;
+    let col = if y < cut {
+        (1.0, 0.92, 0.55)
+    } else if hole(-0.38, 0.36, 0.15) || hole(0.20, 0.20, 0.19) || hole(0.62, 0.44, 0.13) {
+        (0.90, 0.55, 0.08)
+    } else {
+        (1.0, 0.77, 0.20)
+    };
+    (d, col)
+}
+
+/// Chuột: ria mép, và miếng phô mai đang gặm.
+pub(crate) fn whiskers(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32) {
+    let u = sc.unit;
+    let cam = Cam::new(sc.yaw);
+    let p = sc.pose;
+    let s = p.head_f.cross(p.head_u);
+    let at = |q: V3| {
+        let v = cam.dir(p.head + p.head_f * q.x + p.head_u * q.y + s * q.z);
+        (ox + v.x * u, oy - v.y * u)
+    };
+    let sniff = p.fx.wand[0];
+    // Cỡ biểu tượng nhỏ thì ria chỉ làm nhòe mặt
+    let fine = smooth(26.0, 44.0, u);
+    for side in [-1.0f32, 1.0] {
+        // Bên khuất sau mõm thì không vẽ
+        let out = cam.dir(s * side + p.head_f * 0.35).z;
+        let a = smooth(-0.25, 0.10, out) * sc.alpha * fine;
+        if a <= 0.01 {
+            continue;
+        }
+        for i in 0..3 {
+            let k = i as f32 - 1.0;
+            let (x0, y0) = at(v3(0.215, -0.060 + 0.018 * k, 0.045 * side));
+            let (x1, y1) = at(v3(0.165 + 0.02 * k, -0.075 + 0.075 * k + 0.015 * sniff, 0.255 * side));
+            line(buf, size, (x0, y0), (x1, y1), (u * 0.0085).max(0.42), (0.50, 0.24, 0.34), a * 0.80);
+        }
+    }
+    let eat = p.fx.orbit;
+    if eat > 0.05 {
+        let (x, y) = at(v3(0.300, -0.165, 0.0));
+        let nib = 0.006 * (p.fx.clock * 21.0).sin() * u;
+        Paper { buf, size }.draw(x, y + nib, 0.135 * u * smooth(0.05, 0.6, eat), (0.45, 0.22, 0.04), eat, cheese);
+    }
+}
+
+/// Đoạn thẳng mảnh, mờ dần về phía ngọn.
+fn line(buf: &mut [u32], size: usize, a: (f32, f32), b: (f32, f32), half: f32, col: Rgb, alpha: f32) {
+    let sz = size as i32;
+    let pad = half + 1.0;
+    let (ex, ey) = (b.0 - a.0, b.1 - a.1);
+    let l2 = (ex * ex + ey * ey).max(1e-4);
+    for y in ((a.1.min(b.1) - pad) as i32).max(0)..((a.1.max(b.1) + pad) as i32 + 1).min(sz) {
+        for x in ((a.0.min(b.0) - pad) as i32).max(0)..((a.0.max(b.0) + pad) as i32 + 1).min(sz) {
+            let (px, py) = (x as f32 + 0.5 - a.0, y as f32 + 0.5 - a.1);
+            let k = clamp01((px * ex + py * ey) / l2);
+            let d = len(px - ex * k, py - ey * k) - half;
+            let o = &mut buf[(y * sz + x) as usize];
+            *o = over(*o, col, clamp01(0.5 - d) * alpha * (1.0 - 0.45 * k));
+        }
+    }
+}
+
+/// Vụn phô mai văng lên từ chỗ chấm khi chuột đập tay.
+pub(crate) fn crumbs(buf: &mut [u32], size: usize, unit: f32, cx: f32, cy: f32, k: Ticks) {
+    let (sp, cp) = PITCH.sin_cos();
+    let n = if k.big { 9 } else { 5 };
+    let away = (k.at.1 / sp).atan2(k.at.0);
+    let mut paper = Paper { buf, size };
+    for i in 0..n {
+        let h = |m: f32| ((i as f32 * 12.9898 + m).sin() * 43758.547).rem_euclid(1.0);
+        let a = if k.big { i as f32 / n as f32 * TAU + h(1.0) * 0.4 } else { away + (i as f32 - 2.0) * 0.58 + h(1.0) * 0.2 };
+        let far = (0.30 + 0.22 * h(2.0)) * if k.big { 1.4 } else { 1.0 };
+        let high = (0.18 + 0.20 * h(3.0)) * if k.big { 1.5 } else { 1.0 };
+        let t = k.t;
+        let run = 0.12 + far * t.powf(0.8);
+        let x = cx + a.cos() * run * unit;
+        let y = cy + (a.sin() * run * sp - high * 4.0 * t * (1.0 - t) * cp) * unit;
+        let fade = 1.0 - smooth(0.70, 1.0, t);
+        let tip = (h(4.0) - 0.5) * 1.6 + t * 3.0 * (h(5.0) - 0.5);
+        let (s, c) = tip.sin_cos();
+        let r = if i % 2 == 0 { 0.095 } else { 0.060 } * unit * (1.0 - 0.3 * t);
+        paper.draw(x, y, r, (0.45, 0.22, 0.04), fade, |x, y| cheese(x * c + y * s, y * c - x * s));
+    }
+}
+
 /// Vẽ hiệu ứng của tâm trạng đang có. Gọi hai lần: trước (`front` = false) và sau khi vẽ nhân vật.
 pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, front: bool) {
     let Some(Aura { mood, amount: a, t }) = sc.pose.aura else { return };
@@ -259,12 +349,13 @@ pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, f
         Skin::Orange => (0.46, 0.34),
         Skin::Witch => (0.42, 0.34),
         Skin::Robot => (0.36, 0.36),
+        Skin::Mouse => (0.36, 0.30),
     };
     let mut p = Paper { buf, size };
     const DARK: Rgb = (0.20, 0.13, 0.22);
     match mood {
         Mood::Dizzy => {
-            // Mỗi nhân vật có thứ bay quanh đầu riêng: cá, lửa hồ ly, lát cam, sao, bánh răng
+            // Mỗi nhân vật có thứ bay quanh đầu riêng: cá, lửa hồ ly, lát cam, sao, bánh răng, phô mai
             let n = 4;
             for i in 0..n {
                 let ang = t * 5.0 + i as f32 / n as f32 * TAU;
@@ -279,6 +370,7 @@ pub(crate) fn draw(buf: &mut [u32], size: usize, sc: &Scene, ox: f32, oy: f32, f
                     Skin::Fox => p.draw(x, y, r * 1.10, (0.16, 0.20, 0.55), a, |x, y| drop(x + 0.10 * (y - 0.4) * (t * 17.0 + i as f32).sin(), y, (0.30, 0.55, 1.0), (0.90, 0.98, 1.0))),
                     Skin::Orange => p.draw(x, y, r, (0.45, 0.16, 0.03), a, |x, y| slice(x, y, ang)),
                     Skin::Witch => crate::phu_thuy::star(p.buf, size, x, y, r * 1.12, ang * 0.7, crate::phu_thuy::STARS[i % 3], a),
+                    Skin::Mouse => p.draw(x, y, r * 1.20, (0.45, 0.22, 0.04), a, cheese),
                     Skin::Robot => p.draw(x, y, r * 1.12, (0.15, 0.11, 0.28), a, |x, y| gear(x, y, ang * 1.6, if i % 2 == 0 { (1.0, 0.76, 0.20) } else { (0.62, 0.64, 0.80) })),
                 }
             }

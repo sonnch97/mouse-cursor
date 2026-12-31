@@ -86,7 +86,7 @@ fn chuot_trai_dung_chan_trai_chuot_phai_dung_chan_phai() {
     for (skin, dy, right_is) in Skin::ALL.into_iter().flat_map(|s| [(s, -400.0, 1.0f32), (s, 400.0, -1.0)]) {
         // Phù thủy đứng yên thì hai tay chụm trên cán chổi
         let (spread, low) = match skin {
-            Skin::Cat | Skin::Fox => (0.05, 0.25),
+            Skin::Cat | Skin::Fox | Skin::Mouse => (0.05, 0.25),
             Skin::Orange => (0.05, 0.40),
             Skin::Witch => (0.0, 0.50),
             Skin::Robot => (0.05, 0.45),
@@ -229,7 +229,7 @@ fn khong_cham_mep(skin: Skin) {
 #[test]
 fn van_ro_tren_nen_trang_va_nen_toi() {
     // Đếm pixel khác hẳn nền: trên nền trắng phải có đủ viền và nét, trên nền tối thì thân phải nổi
-    for skin in [Skin::Fox, Skin::Orange, Skin::Witch, Skin::Robot] {
+    for skin in [Skin::Fox, Skin::Orange, Skin::Witch, Skin::Robot, Skin::Mouse] {
         let mut cat = Cat::with_skin(2, skin);
         for k in 0..8 {
             let a = k as f32 / 8.0 * std::f32::consts::TAU;
@@ -252,8 +252,8 @@ fn van_ro_tren_nen_trang_va_nen_toi() {
 
 #[test]
 fn dang_quay_ma_bi_cat_ngang_thi_van_dung_thang_lai() {
-    // Quả cam đang lăn hay xoay, phù thủy đang nhào lộn, đầu người máy đang xoay: chuột dừng hoặc có click thì phải trở lại tư thế thẳng
-    for skin in [Skin::Orange, Skin::Witch, Skin::Robot] {
+    // Quả cam đang lăn hay xoay, phù thủy đang nhào lộn, đầu người máy đang xoay, chuột đang đuổi đuôi: con trỏ dừng hoặc có click thì phải trở lại tư thế thẳng
+    for skin in [Skin::Orange, Skin::Witch, Skin::Robot, Skin::Mouse] {
         for wait in 0..12 {
             let mut cat = Cat::with_skin(6, skin);
             let mut x = 300.0;

@@ -11,6 +11,7 @@ pub fn draw(skin: Skin, n: usize) -> Vec<u32> {
         Skin::Orange => (1.04, 0.085),
         Skin::Witch => (0.87, 0.145),
         Skin::Robot => (0.86, 0.060),
+        Skin::Mouse => (0.80, 0.070),
     };
     let unit = n as f32 / zoom;
     let mut p = pose::locomotion(0.0, 0.0, 0.0, 0.0);
@@ -19,6 +20,10 @@ pub fn draw(skin: Skin, n: usize) -> Vec<u32> {
         Skin::Orange => p = crate::cam::pose(0.0, &Default::default(), &Default::default()),
         Skin::Witch => {
             p = crate::phu_thuy::pose(0.0, &Default::default(), &Default::default());
+            p.fan = 0.0;
+        }
+        Skin::Mouse => {
+            p = crate::chuot::pose(0.0, &Default::default(), &Default::default());
             p.fan = 0.0;
         }
         Skin::Robot => {
