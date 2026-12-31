@@ -1,6 +1,7 @@
 //! Vẽ mèo bằng CPU: hình khối là các viên con nhộng trộn mượt (SDF), dò tia trực giao.
 //! Không cần GPU, không dùng ảnh có sẵn; mỗi khung chỉ vẽ một ô nhỏ quanh con mèo.
 use crate::cam;
+use crate::hieu_ung;
 use crate::math::*;
 use crate::phu_thuy;
 use crate::pose::{Pose, TAIL};
@@ -82,6 +83,15 @@ pub struct Face {
     pub look: (f32, f32),
     /// Quả cam: 1 = há miệng cười, 0 = mỉm cười.
     pub joy: f32,
+    /// Mắt cong lên vì thích, khi đã nhắm.
+    pub happy: f32,
+    /// Mắt xoáy trôn ốc, kèm góc xoay.
+    pub swirl: f32,
+    pub turn: f32,
+    /// Mí mắt xếch xuống vì bực; người đỏ lên.
+    pub cross: f32,
+    /// Há miệng thè lưỡi thở.
+    pub pant: f32,
 }
 
 pub struct Scene<'a> {
@@ -290,7 +300,10 @@ impl Renderer {
                 (at(i) + at(i + 1)) * 0.5625 - (at(i - 1) + at(i + 2)) * 0.0625
             };
             let p = c(p);
-            let r = |j: usize| lerp(0.054, 0.034, j as f32 / ((TAIL - 1) * 2) as f32);
+            let r = |j: usize| {
+                let k = j as f32 / ((TAIL - 1) * 2) as f32;
+                lerp(0.054, 0.034, k) * (1.0 + pose.squash * (0.4 + 1.3 * k)) // sợ thì đuôi xù
+            };
             self.cap(prev, p, r(j - 1), r(j), if j == 1 { 0.06 } else { 0.006 });
             prev = p;
         }
@@ -477,6 +490,7 @@ impl Renderer {
         if sc.skin == Skin::Witch {
             phu_thuy::stars(&mut self.buf, size, sc, ox, oy, false);
         }
+        hieu_ung::draw(&mut self.buf, size, sc, ox, oy, false);
 
         let line = 1.25 * (sc.unit / 48.0).max(0.9).sqrt(); // viền trắng, pixel
         let reach = (line + 1.5) * inv;
@@ -496,6 +510,7 @@ impl Renderer {
         if sc.skin == Skin::Witch {
             phu_thuy::stars(&mut self.buf, size, sc, ox, oy, true);
         }
+        hieu_ung::draw(&mut self.buf, size, sc, ox, oy, true);
         if let Some(k) = sc.ticks {
             let (x, y) = (ox + k.at.0 * sc.unit, oy + k.at.1 * sc.unit);
             match sc.skin {
@@ -829,10 +844,13 @@ fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) -> (f32, f32,
         let aa = inv * 0.9;
         let d = (ex * ex + ey * ey * 0.92).sqrt();
         // Mí mắt: mí trên hạ xuống, mí dưới nâng nhẹ
-        let top = lerp(-0.012, r * 1.1, open) - ex * ex * lerp(-2.0, 1.2, open);
-        let bot = lerp(-0.024, -r * 1.1, open) - ex * ex * lerp(-2.0, 0.0, open);
+        let f = &sc.face;
+        let bow = lerp(-2.0, 5.5, f.happy); // nhắm mắt ngủ cong xuống, nhắm mắt cười cong lên
+        let lift = 0.034 * f.happy;
+        let top = lerp(-0.012 + lift * 1.35, r * 1.1, open) - ex * ex * lerp(bow, 1.2, open) - f.cross * (0.058 - ex * side * 0.75).max(0.0);
+        let bot = lerp(-0.024 + lift, -r * 1.1, open) - ex * ex * lerp(bow, 0.0, open);
         let lid = clamp01((top - ey) / aa + 0.5) * clamp01((ey - bot) / aa + 0.5);
-        let m = clamp01((r - d) / aa + 0.5) * smooth(0.02, 0.30, n.z) * if open < 0.12 { lid * 0.75 } else { lid };
+        let m = clamp01((r - d) / aa + 0.5) * smooth(0.02, 0.30, n.z) * if open < 0.12 { lid * lerp(0.75, 1.0, f.happy) } else { lid };
         if m > 0.0 {
             // Tròng mắt hổ phách, sáng dần xuống dưới
             let g = clamp01(0.5 - ey / (2.0 * r));
@@ -846,6 +864,10 @@ fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) -> (f32, f32,
                 ic = mix(ic, (0.03, 0.025, 0.03), clamp01((1.0 - pd) * pw / aa + 0.5));
                 let hd = ((ex - lx - light(head) * 0.030).powi(2) + (ey - ly - 0.036).powi(2)).sqrt();
                 ic = mix(ic, (1.0, 1.0, 1.0), clamp01((0.021 - hd) / aa + 0.5) * 0.95);
+                if f.swirl > 0.02 {
+                    let coil = mix((1.0, 0.80, 0.28), (0.10, 0.06, 0.03), swirl(ex * side, ey, r, f.turn, aa));
+                    ic = mix(ic, coil, f.swirl);
+                }
             }
             c = mix(c, ic, m);
         }
@@ -855,6 +877,12 @@ fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) -> (f32, f32,
         let (nx, ny) = (loc.z / 0.034, (loc.y + 0.055) / 0.022);
         let d = (nx * nx + ny * ny).sqrt();
         c = mix(c, (0.62, 0.38, 0.40), clamp01((1.0 - d) * 0.022 / inv + 0.5) * 0.85);
+        // Miệng há thè lưỡi khi thở dốc
+        if sc.face.pant > 0.05 {
+            let (mx, my) = (loc.z / 0.050, (loc.y + 0.132) / (0.052 * sc.face.pant));
+            let d = (mx * mx + my * my).sqrt();
+            c = mix(c, (0.95, 0.45, 0.50), clamp01((1.0 - d) * 0.045 / inv + 0.5));
+        }
     }
     c
 }
@@ -866,6 +894,15 @@ pub(crate) fn light(head: &Head) -> f32 {
     } else {
         1.0
     }
+}
+
+/// Nét xoáy trôn ốc trong mắt tròn bán kính `r`: 1 = nét, 0 = nền.
+pub(crate) fn swirl(x: f32, y: f32, r: f32, turn: f32, aa: f32) -> f32 {
+    let l = (x * x + y * y).sqrt();
+    let pitch = r * 0.62;
+    let k = (l / pitch - (y.atan2(x) + turn) / std::f32::consts::TAU).rem_euclid(1.0);
+    let d = ((k - 0.5).abs() - 0.24) * pitch;
+    clamp01(0.5 - d / aa)
 }
 
 /// Hồ ly: lông trắng ngả tím ở chỗ khuất, chóp đuôi và lòng tai đỏ san hô, mắt vàng xếch kẻ đỏ, ấn đỏ giữa trán.
@@ -904,6 +941,11 @@ fn shade_fox(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, tail: f32, inv: f32
     // Mũi đen ở chóp mõm
     let nose = head.f * 0.372 - head.u * 0.095;
     c = mix(c, INK, ink((q - nose).len() - 0.040));
+    if sc.face.pant > 0.05 {
+        // Thè lưỡi dưới chóp mõm
+        let t = q - (head.f * 0.325 - head.u * 0.158);
+        c = mix(c, (0.96, 0.42, 0.48), ink((t.len() - 0.056 * sc.face.pant).max(q.dot(head.u) + 0.128)));
+    }
 
     let front = smooth(0.02, 0.30, n.z);
     let e = v3(loc.x / head.r.x, loc.y / head.r.y, loc.z / head.r.z);
@@ -927,7 +969,7 @@ fn shade_fox(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, tail: f32, inv: f32
     let (w, h) = (0.098, 0.066);
     let bend = 1.0 - (ex / w) * (ex / w);
     if open > 0.12 {
-        let top = h * open * bend;
+        let top = h * open * bend - sc.face.cross * (0.034 - ex * 0.35).max(0.0);
         let bot = -h * lerp(0.35, 0.85, open) * bend;
         let lid = (ey - top).max(bot - ey).max(ex.abs() - w);
         c = mix(c, INK, ink(lid - 0.020) * front); // viền mắt
@@ -941,11 +983,14 @@ fn shade_fox(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, tail: f32, inv: f32
             ic = mix(ic, (0.10, 0.05, 0.08), ink((pd - 1.0) * pw));
             let hd = ((x0 * side - lx - light(head) * 0.026).powi(2) + (y0 - ly - 0.030).powi(2)).sqrt();
             ic = mix(ic, (1.0, 1.0, 1.0), ink(hd - 0.019) * 0.95);
+            if sc.face.swirl > 0.02 {
+                ic = mix(ic, mix((1.0, 0.86, 0.40), INK, swirl(x0 * side, y0, 0.085, sc.face.turn, aa)), sc.face.swirl);
+            }
             c = mix(c, ic, m);
         }
     } else {
         // Nhắm mắt: một nét cong
-        let arc = (ey + 0.018 + ex * ex * 2.2).abs() - 0.011;
+        let arc = (ey + lerp(0.018, -0.030, sc.face.happy) + ex * ex * lerp(2.2, 7.0, sc.face.happy)).abs() - lerp(0.011, 0.015, sc.face.happy);
         c = mix(c, INK, ink(arc.max(ex.abs() - w)) * front);
     }
     // Nét kẻ đỏ kéo dài đuôi mắt

@@ -10,6 +10,8 @@ Biến con trỏ chuột Windows thành một chấm đen nhỏ, có một nhân
 
 ![Phù thủy nhỏ](phu-thuy.gif)
 
+![Sáu phản ứng với chuột](tam-trang.gif)
+
 ## Cài
 
 Tải `mouse-cursor-cai-dat.exe` ở [bản mới nhất](../../releases/latest) rồi mở. Cần Windows 10 hoặc 11 bản 64-bit, không cần quyền quản trị.
@@ -43,6 +45,19 @@ App chạy kèm một tiến trình canh (trong Task Manager thấy hai dòng `m
 | Chuột phải | Như trên, bằng **chân phải** | Như trên, bằng **tay phải** | Như trên, bằng **tay phải** |
 | Nút giữa | Lấy đà rồi **vồ**, đè hai chân hai bên chấm | Nhảy lên, **giáng hai tay** hai bên chấm | Vọt lên cao, **giáng hai cây đũa**, vòng sao lớn |
 
+Cách bạn đưa chuột cũng làm nhân vật đổi tâm trạng:
+
+| Bạn làm | Nhân vật |
+|---|---|
+| Xoay chuột liền khoảng ba vòng một chiều | **Choáng:** mắt xoáy tròn, người lảo đảo, quanh đầu có cá (mèo), lửa xanh (hồ ly), lát cam (quả cam) hoặc sao (phù thủy) |
+| Lắc chuột thật mạnh | **Giật mình:** bật lên, dựng lông, phù thủy bay cả mũ |
+| Đưa chuột qua lại nhẹ nhàng, quãng ngắn | **Thích:** nhắm mắt cười, có tim bay lên |
+| Bấm liên tục, khoảng 8 lần trong 2 giây | **Bực:** cau mày, xì khói |
+| Giữ nút trái hoặc phải rồi rê đi | **Bị kéo theo:** nằm dài bám lấy chấm |
+| Bắt nó chạy theo thật nhanh liền 5 đến 10 giây rồi dừng | **Mệt:** thở dốc, toát mồ hôi |
+
+Mỗi tâm trạng tự hết sau vài giây. Bấm chuột lúc đó thì động tác click vẫn chạy như thường.
+
 Với nhân vật nào thì:
 
 - Để yên chuột khoảng 25 giây là ngủ, động vào chuột là dậy.
@@ -70,14 +85,16 @@ Menu cạnh đồng hồ còn có cỡ (4 cỡ), giữ mũi tên thường, hi�
 
 - `cargo test --release`: hành vi, hình vẽ, đọc thông tin bản mới.
 - `bash dong-goi.sh thu`, rồi chạy `dist-thu/thu_windows.exe` trên Windows: cài, chạy, tự cập nhật, gỡ từ đầu tới cuối với một máy chủ giả. GitHub Actions chạy nó mỗi lần đẩy mã.
-- `bash xem-truoc.sh qua-cam.gif qua_cam`: dựng lại ảnh động (`meo`, `ho_ly`, `qua_cam`, `phu_thuy`).
-- `cargo run --release --example bang -- ra.rgb 72 phu_thuy`: vẽ bảng các dáng của một nhân vật ra ảnh RGB thô. `cargo run --release --example bench`: đo thời gian vẽ.
+- `bash xem-truoc.sh qua-cam.gif qua_cam`: dựng lại ảnh động (`meo`, `ho_ly`, `qua_cam`, `phu_thuy`, hoặc `tam_trang` cho cả bốn).
+- `cargo run --release --example bang -- ra.rgb 72 phu_thuy`: vẽ bảng các dáng của một nhân vật ra ảnh RGB thô. `--example tam_trang` thì vẽ bảng các tâm trạng. `cargo run --release --example bench`: đo thời gian vẽ.
 
 **Mã nguồn:**
 
 - `src/pose.rs`: khung xương chung, các dáng của mèo và hồ ly.
 - `src/cam.rs`, `src/phu_thuy.rs`: quả cam và phù thủy nhỏ, mỗi tệp gồm dáng, chuyển động riêng, hình khối và màu.
 - `src/brain.rs`: hành vi, tốc độ, lúc nào làm trò gì, phản ứng click. Nút nào ứng với chân nào nằm trong hàm `tick` của `src/win/mod.rs`.
+- `src/tam_trang.rs`: nhận ra bạn đang xoay, lắc, vuốt, bấm dồn hay rê, chỉ từ vị trí chuột và ba nút. Các ngưỡng là hằng số ở đầu tệp.
+- `src/hieu_ung.rs`: cá, sao, tim, mồ hôi, khói vẽ quanh đầu.
 - `src/render.rs`: vẽ 3D bằng CPU (các khối tròn trộn mượt, SDF), không dùng ảnh hay model có sẵn. Thân hình nằm trong `build` (mèo) và `build_fox` (hồ ly), màu lông và mắt trong `shade` và `shade_fox`, số đuôi là hằng số `FOX_TAILS`.
 - `src/icon.rs`, `src/cursor.rs`: biểu tượng khay, chấm đen và vòng tròn.
 - `src/update.rs`, `src/win/update.rs`, `src/win/http.rs`: tự cập nhật. Khoảng chờ giữa các lần hỏi và lúc nào thì cài nằm ở đầu `src/win/update.rs`.

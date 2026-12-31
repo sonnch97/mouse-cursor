@@ -38,7 +38,7 @@ pub fn draw(skin: Skin, n: usize) -> Vec<u32> {
     p.head_f = v3(0.93, 0.36, 0.0);
     p.head_u = v3(-0.36, 0.93, 0.0);
     let mut r = Renderer::default();
-    let face = Face { open: 1.0, pupil: 0.8, look: (0.0, 0.0), joy: 0.0 };
+    let face = Face { open: 1.0, pupil: 0.8, look: (0.0, 0.0), ..Default::default() };
     r.render(&Scene { skin, pose: &p, yaw: std::f32::consts::FRAC_PI_2, unit, sub: (0.0, 0.0), face, alpha: 1.0, ticks: None });
     let (sp, cp) = PITCH.sin_cos();
     let cx = r.size as f32 * FEET.0;

@@ -1,6 +1,7 @@
 //! Khung xương của mèo trong hệ toạ độ riêng: x = phía trước mặt, y = lên, z = bên phải của mèo.
 //! Chiều cao từ chân tới đỉnh tai khoảng 1.25 đơn vị.
 use crate::math::*;
+use crate::tam_trang::Mood;
 use std::f32::consts::{PI, TAU};
 
 pub const TAIL: usize = 6;
@@ -35,10 +36,21 @@ pub struct Pose {
     pub fan_axis: V3,
     /// 0 = dựng tai bình thường, 1 = cụp tai ra sau.
     pub ears_back: f32,
-    /// Quả cam: ép xuống (dương) hay kéo dài (âm).
+    /// Quả cam: ép xuống (dương) hay kéo dài (âm). Mèo, hồ ly: đuôi xù lên. Phù thủy: mũ bật khỏi đầu.
     pub squash: f32,
     /// Phù thủy: đũa và sao phép.
     pub fx: Fx,
+    /// Tâm trạng đang có, để vẽ thêm sao, tim, mồ hôi...; không trộn, đặt sau khi ghép dáng.
+    pub aura: Option<Aura>,
+}
+
+#[derive(Clone, Copy)]
+pub struct Aura {
+    pub mood: Mood,
+    /// Độ rõ, 0..1.
+    pub amount: f32,
+    /// Đã được bao lâu, giây.
+    pub t: f32,
 }
 
 /// Hiệu ứng đi kèm dáng; không trộn mà lấy của dáng đầu tiên.
@@ -223,6 +235,7 @@ pub fn locomotion(t: f32, phase: f32, amp: f32, run: f32) -> Pose {
         ears_back: run * 0.7,
         squash: 0.0,
         fx: Fx::default(),
+        aura: None,
     }
 }
 
@@ -279,6 +292,7 @@ pub fn sit(t: f32, wash: f32) -> Pose {
         ears_back: 0.0,
         squash: 0.0,
         fx: Fx::default(),
+        aura: None,
     };
     p.turn_head(0.30 * wash, -0.30 * wash, 0.12 * wash);
     p
@@ -328,6 +342,7 @@ pub fn ball(ang: f32) -> Pose {
         ears_back: 0.35,
         squash: 0.0,
         fx: Fx::default(),
+        aura: None,
     };
     p.snap_to_ground();
     p
@@ -367,7 +382,122 @@ pub fn sleep(t: f32) -> Pose {
         ears_back: 0.25,
         squash: 0.0,
         fx: Fx::default(),
+        aura: None,
     };
+    p.fix_head();
+    p
+}
+
+/// Dáng của mèo và hồ ly theo tâm trạng. `t` là giờ chung, `mt` là từ lúc bắt đầu tâm trạng đó.
+pub fn mood(m: Mood, t: f32, mt: f32) -> Pose {
+    let set = |p: &mut Pose, pelvis: V3, mid: V3, chest: V3, head: V3| {
+        (p.pelvis, p.mid, p.chest) = (pelvis, mid, chest);
+        p.head = chest + head;
+        for i in 0..4 {
+            let side = if i % 2 == 0 { 1.0 } else { -1.0 };
+            p.legs[i].hip = if i < 2 { chest + v3(0.02, -0.06, 0.09 * side) } else { pelvis + v3(0.0, -0.04, 0.10 * side) };
+        }
+    };
+    let side = |i: usize| if i % 2 == 0 { 1.0f32 } else { -1.0 };
+    let mut p = locomotion(t, 0.0, 0.0, 0.0);
+    match m {
+        Mood::Dizzy => {
+            // Ngồi xoạc chân, người và đầu đảo vòng tròn, đuôi rũ
+            p = sit(t, 0.0);
+            let (s, c) = (mt * 5.6).sin_cos();
+            let (chest, sway) = (p.chest + v3(0.05 * c - 0.02, -0.03, 0.07 * s), v3(0.10 * c, -0.03, 0.12 * s));
+            let (pelvis, mid, rel) = (p.pelvis, p.mid + v3(0.02 * c, -0.01, 0.03 * s), p.head - p.chest);
+            set(&mut p, pelvis, mid, chest, rel + sway);
+            p.head_f = v3(1.0, -0.10 + 0.16 * c, 0.10 * s);
+            p.head_u = v3(0.30 * c, 1.0, 0.42 * s);
+            for i in 0..2 {
+                p.legs[i].foot = v3(0.25, 0.055, 0.19 * side(i));
+                p.legs[i + 2].foot = v3(0.12, 0.055, 0.29 * side(i));
+            }
+            p.brush = fox_brush(v3(-0.30, 0.12, 0.0), t * 0.5, 0.35);
+            (p.fan, p.ears_back) = (0.85, 0.45);
+        }
+        Mood::Startled => {
+            // Cong lưng, kiễng chân, đuôi dựng xù
+            set(&mut p, v3(-0.23, 0.50, 0.0), v3(-0.02, 0.60, 0.0), v3(0.19, 0.48, 0.0), v3(0.17, 0.25, 0.0));
+            for i in 0..4 {
+                p.legs[i].foot = v3(if i < 2 { 0.27 } else { -0.31 }, 0.055, if i < 2 { 0.13 } else { 0.14 } * side(i));
+            }
+            let shiver = (t * 55.0).sin() * 0.012;
+            let root = p.pelvis + v3(-0.14, 0.09, 0.0);
+            p.tail = std::array::from_fn(|i| {
+                let k = i as f32 / (TAIL - 1) as f32;
+                root + v3(-0.10 * k, 0.62 * k, shiver * 2.0 * k)
+            });
+            p.brush = fox_brush(p.pelvis + v3(-0.13, 0.05, 0.0), t, 1.12);
+            (p.fan, p.ears_back, p.squash) = (1.55, 0.95, 1.0);
+        }
+        Mood::Dragged => {
+            // Hai chân trước bám lấy chấm, bụng lướt trên đất, chân sau quẫy
+            let w = (t * 17.0).sin() * 0.03;
+            set(&mut p, v3(-0.34, 0.18, w), v3(-0.08, 0.19, 0.0), v3(0.19, 0.20, -w), v3(0.18, 0.20, 0.0));
+            for i in 0..2 {
+                let kick = (t * 17.0 + 1.5 * side(i)).sin();
+                p.legs[i].foot = v3(0.60, 0.13, 0.075 * side(i));
+                p.legs[i + 2].foot = v3(-0.66, 0.08 + 0.04 * kick, (0.15 + 0.04 * kick) * side(i));
+            }
+            let root = p.pelvis + v3(-0.16, 0.06, 0.0);
+            p.tail = std::array::from_fn(|i| {
+                let k = i as f32 / (TAIL - 1) as f32;
+                root + v3(-0.52 * k, 0.16 * k, 0.09 * (t * 15.0 - k * 4.0).sin() * k)
+            });
+            p.brush = fox_brush(root, t * 5.0, 0.12);
+            (p.fan, p.ears_back) = (0.55, 0.85);
+            p.head_f = v3(1.0, 0.05, 0.0);
+        }
+        Mood::Angry => {
+            // Hạ đầu gằm gừ, giậm chân, đuôi quật
+            let shake = (t * 47.0).sin() * 0.007;
+            set(&mut p, v3(-0.28, 0.43, shake), v3(-0.02, 0.43, 0.0), v3(0.22, 0.37, -shake), v3(0.24, 0.27, 0.0));
+            for i in 0..2 {
+                let up = (mt * 19.0 + if i == 0 { 0.0 } else { PI }).sin().max(0.0);
+                p.legs[i].foot = v3(0.28 + 0.03 * up, 0.055 + 0.15 * up, 0.13 * side(i));
+            }
+            for (i, q) in p.tail.iter_mut().chain(p.brush.iter_mut()).enumerate() {
+                let k = (i % TAIL) as f32 / (TAIL - 1) as f32;
+                q.z += 0.30 * (t * 11.0 - k * 1.5).sin() * k * k;
+            }
+            (p.fan, p.ears_back, p.squash) = (1.35, 1.0, 0.45);
+            p.head_f = v3(1.0, -0.14, 0.0);
+        }
+        Mood::Petted => {
+            // Ngồi dụi đầu, hai chân trước nhồi luân phiên, đuôi vẫy cao
+            p = sit(t, 0.0);
+            let (s, c) = (t * 4.2).sin_cos();
+            let (pelvis, mid, chest, rel) = (p.pelvis, p.mid, p.chest + v3(0.0, 0.006 * c, 0.02 * s), p.head - p.chest);
+            set(&mut p, pelvis, mid, chest, rel + v3(0.01, 0.015 * (2.0 * t * 4.2).sin(), 0.045 * s));
+            for i in 0..2 {
+                let up = (t * 7.0 + if i == 0 { 0.0 } else { PI }).sin().max(0.0);
+                p.legs[i].foot = v3(0.20 + 0.03 * up, 0.055 + 0.07 * up, 0.10 * side(i));
+            }
+            p.tail = standing_tail(v3(-0.31, 0.15, 0.0), t * 2.6, 0.95);
+            for (i, q) in p.tail.iter_mut().enumerate() {
+                let k = i as f32 / (TAIL - 1) as f32;
+                q.z += 0.16 * (t * 5.0 - k).sin() * k;
+            }
+            p.head_f = v3(1.0, 0.10, 0.0);
+            p.turn_head(0.10 * s, 0.0, 0.26 * s);
+        }
+        Mood::Tired => {
+            // Nằm bẹp, thở hổn hển
+            let pant = (mt * 15.0).sin();
+            set(&mut p, v3(-0.24, 0.20, 0.0), v3(-0.02, 0.205 + 0.012 * pant, 0.0), v3(0.19, 0.215 + 0.018 * pant, 0.0), v3(0.18, 0.225 + 0.016 * pant, 0.0));
+            for i in 0..2 {
+                p.legs[i].foot = v3(0.44, 0.05, 0.12 * side(i));
+                p.legs[i + 2] = Leg { hip: v3(-0.22, 0.17, 0.14 * side(i)), foot: v3(-0.04, 0.05, 0.25 * side(i)), r: 0.135 };
+            }
+            let low = sit(t * 0.4, 0.0);
+            p.tail = low.tail.map(|q| q + v3(-0.08, 0.0, 0.0));
+            p.brush = fox_brush(v3(-0.36, 0.14, 0.0), t * 0.5, 0.20);
+            (p.fan, p.ears_back) = (0.80, 0.50);
+            p.head_f = v3(1.0, -0.02 + 0.04 * pant, 0.0);
+        }
+    }
     p.fix_head();
     p
 }

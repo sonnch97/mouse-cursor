@@ -4,7 +4,8 @@
 //! Lá ghi trong hệ của quả (x = phía mặt, y = phía cuống, z = bên phải) để quả lăn thì lá lăn theo.
 use crate::math::*;
 use crate::pose::{Leg, Pose, TAIL};
-use crate::render::{light, over, Cam, Head, Renderer, Scene, Ticks, PITCH};
+use crate::tam_trang::Mood;
+use crate::render::{light, over, swirl, Cam, Head, Renderer, Scene, Ticks, PITCH};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Bán kính quả.
@@ -22,6 +23,9 @@ pub struct Mix {
     pub wash: f32,
     pub spin: f32,
     pub sleep: f32,
+    /// Mức của từng tâm trạng, theo thứ tự `Mood::ALL`, và đã bao lâu.
+    pub mood: [f32; 6],
+    pub mood_t: f32,
 }
 
 /// Chuyển động riêng của quả cam: lăn, xoay như con quay, rung như thạch, lá đung đưa.
@@ -130,6 +134,7 @@ fn base(c: V3) -> Pose {
         ears_back: 0.0,
         squash: 0.0,
         fx: Default::default(),
+        aura: None,
     }
 }
 
@@ -238,9 +243,86 @@ fn sleep(t: f32) -> Pose {
     p
 }
 
+/// Dáng theo tâm trạng. `mt` là từ lúc bắt đầu tâm trạng đó.
+fn mood(m: Mood, t: f32, mt: f32) -> Pose {
+    match m {
+        Mood::Dizzy => {
+            // Lắc như con lật đật, tay buông thõng
+            let (s, c) = (mt * 5.6).sin_cos();
+            let mut p = base(v3(0.05 * c, R + FOOT * 0.7, 0.08 * s));
+            p.squash = 0.05 + 0.04 * (mt * 11.2).sin();
+            limbs(&mut p, |k| v3(0.08 + 0.10 * c, -0.20 + 0.10 * k * s, 0.43), |_| v3(0.05, 0.05, 0.19));
+            p.head_u = v3(0.36 * c, 1.0, 0.46 * s);
+            p.head_f = v3(1.0, 0.0, 0.12 * c);
+            p.fix_head();
+            p
+        }
+        Mood::Startled => {
+            // Giật nảy, tay vung lên trời, lá dựng đứng
+            let mut p = base(v3(0.0, R + 0.10, 0.0));
+            let shiver = (t * 55.0).sin() * 0.012;
+            p.squash = -0.15;
+            limbs(&mut p, |_| v3(-0.02 + shiver, 0.40, 0.42), |_| v3(0.05, 0.05, 0.17));
+            p.turn_head(0.0, 0.14, 0.0);
+            p.tail = leaf(v3(-0.45, 0.0, 0.89), 0.40, -0.75);
+            p.brush = leaf(v3(0.30, 0.0, -0.95), 0.29, -0.75);
+            p
+        }
+        Mood::Dragged => {
+            // Nằm sấp, hai tay bám chấm, chân quẫy phía sau
+            let mut p = base(v3(-0.10, R - 0.01, 0.0));
+            p.squash = -0.06;
+            limbs(
+                &mut p,
+                |_| v3(0.62, -0.14, 0.10),
+                |s| {
+                    let kick = (t * 17.0 + 1.5 * s).sin();
+                    v3(-0.50, 0.10 + 0.05 * kick, 0.15 + 0.03 * kick)
+                },
+            );
+            p.turn_head(0.0, -0.22, 0.05 * (t * 17.0).sin());
+            p
+        }
+        Mood::Angry => {
+            // Giậm chân bình bịch, hai tay nắm lại vung lên xuống
+            let beat = mt * 19.0;
+            let hop = beat.sin().abs();
+            let mut p = base(v3(0.0, R + FOOT + 0.035 * hop, 0.0));
+            p.squash = 0.06 - 0.07 * hop;
+            limbs(
+                &mut p,
+                |s| v3(0.17, -0.06 + 0.13 * (beat * s).sin(), 0.42),
+                |s| v3(0.03, 0.05 + 0.11 * (beat * s).sin().max(0.0), 0.145),
+            );
+            p.turn_head(0.0, 0.05, 0.10 * beat.sin());
+            p
+        }
+        Mood::Petted => {
+            // Ngồi ôm má lắc lư
+            let (s, c) = (t * 4.2).sin_cos();
+            let mut p = base(v3(0.0, R - 0.005, 0.0));
+            p.squash = 0.045 + 0.035 * (t * 8.4).sin();
+            limbs(&mut p, |k| v3(0.27, -0.10 + 0.02 * k * c, 0.285), |k| v3(0.27, 0.075 + 0.05 * (s * k).max(0.0), 0.17));
+            p.turn_head(0.0, 0.16, 0.20 * s);
+            p
+        }
+        Mood::Tired => {
+            // Xẹp xuống thở dốc, tay chân duỗi, lá rũ
+            let pant = (mt * 13.0).sin();
+            let mut p = base(v3(0.0, R - 0.04 + 0.012 * pant, 0.0));
+            p.squash = 0.13 - 0.055 * pant;
+            limbs(&mut p, |_| v3(0.10, -0.29, 0.40), |s| v3(0.27, 0.055, 0.21 + 0.02 * s));
+            p.turn_head(0.0, 0.10 + 0.04 * pant, 0.06);
+            p.tail = leaf(v3(-0.45, 0.0, 0.89), 0.36, 0.50);
+            p.brush = leaf(v3(0.30, 0.0, -0.95), 0.25, 0.50);
+            p
+        }
+    }
+}
+
 /// Ghép các dáng lại, kèm lá đung đưa và độ rung.
 pub fn pose(t: f32, x: &Mix, m: &Motion) -> Pose {
-    let rest = (1.0 - x.sit - x.spin - x.sleep).max(1e-4);
+    let rest = (1.0 - x.sit - x.spin - x.sleep - x.mood.iter().sum::<f32>()).max(1e-4);
     let mut items = vec![(stand(t, x.phase, x.amp), rest)];
     if x.sit > 0.002 {
         items.push((sit(t, x.wash), x.sit));
@@ -250,6 +332,11 @@ pub fn pose(t: f32, x: &Mix, m: &Motion) -> Pose {
     }
     if x.sleep > 0.002 {
         items.push((sleep(t), x.sleep));
+    }
+    for (m, w) in Mood::ALL.into_iter().zip(x.mood) {
+        if w > 0.002 {
+            items.push((mood(m, t, x.mood_t), w));
+        }
     }
     let mut p = Pose::blend(&items);
     let wind = (t * 1.6).sin() * 0.05;
@@ -266,6 +353,15 @@ pub fn pose(t: f32, x: &Mix, m: &Motion) -> Pose {
 fn shift(p: &mut Pose, d: V3) {
     for v in [&mut p.pelvis, &mut p.mid, &mut p.chest, &mut p.head] {
         *v = *v + d;
+    }
+}
+
+/// Nâng cả quả cùng tay chân; lá ghi theo quả nên tự đi theo.
+pub fn lift(p: &mut Pose, h: f32) {
+    let d = v3(0.0, h, 0.0);
+    shift(p, d);
+    for l in p.legs.iter_mut() {
+        (l.hip, l.foot) = (l.hip + d, l.foot + d);
     }
 }
 
@@ -397,6 +493,7 @@ pub(crate) fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) ->
     }
 
     let mut c = mix((0.80, 0.27, 0.03), (1.0, 0.63, 0.11), smooth(0.12, 0.90, k));
+    c = mix(c, (0.93, 0.22, 0.08), 0.55 * sc.face.cross); // bực thì đỏ lên
     c = mix(c, (0.98, 0.45, 0.05), rim * rim * 0.35);
     let d = e.norm();
     // Vỏ loang và lỗ li ti, ở cỡ nhỏ thì bớt đi cho khỏi lấm tấm
@@ -431,7 +528,12 @@ pub(crate) fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) ->
         let (x, y) = flat(0.40, 0.10);
         let open = sc.face.open;
         let (w, h) = (0.055, 0.079);
-        if open > 0.14 {
+        if sc.face.swirl > 0.5 {
+            let r = (x * x + y * y).sqrt();
+            let eye = mix((1.0, 0.96, 0.88), INK, swirl(x * side, y, 0.074, sc.face.turn * side, aa));
+            c = mix(c, INK, ink(r - 0.082) * front);
+            c = mix(c, eye, ink(r - 0.070) * front);
+        } else if open > 0.14 {
             let hh = h * lerp(0.25, 1.0, open);
             let r = ((x / w).powi(2) + (y / hh).powi(2)).sqrt();
             c = mix(c, INK, ink((r - 1.0) * w.min(hh)) * front);
@@ -439,16 +541,22 @@ pub(crate) fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) ->
             let glint = |gx: f32, gy: f32, r: f32| ink(((x * side - lx * side - gx * light(head)).powi(2) + (y - ly - gy).powi(2)).sqrt() - r);
             let g = glint(0.014, 0.028, 0.0185).max(glint(-0.016, -0.026, 0.010) * 0.8) * smooth(0.45, 0.8, open);
             c = mix(c, (1.0, 1.0, 1.0), g * front);
+            if sc.face.cross > 0.05 {
+                // Lông mày chụm xuống giữa
+                let brow = (y - 0.050 - x * 0.62).abs() - 0.016 * sc.face.cross;
+                c = mix(c, INK, ink(brow.max(x.abs() - 0.066)) * front);
+            }
         } else {
             // Nhắm mắt: vui thì cong lên, ngủ thì cong xuống
-            let bow = lerp(-1.0, 1.0, sc.face.joy) * 9.0;
+            let bow = lerp(-1.0, 1.0, sc.face.joy.max(sc.face.happy)) * 9.0;
             let arc = (y - 0.014 * bow.signum() + x * x * bow).abs() - 0.0125;
             c = mix(c, INK, ink(arc.max(x.abs() - 0.052)) * front);
         }
         // Miệng: nét cười, vui thì há ra
         let (x, y) = flat(0.0, -0.17);
         let joy = sc.face.joy;
-        let line = (y + 0.018 - x * x * 7.5).abs() - 0.0115;
+        let curl = lerp(1.0, -1.0, sc.face.cross); // bực thì miệng mếu
+        let line = (y + 0.018 * curl - x * x * 7.5 * curl).abs() - 0.0115;
         c = mix(c, INK, ink(line.max(x.abs() - 0.052)) * front);
         if joy > 0.05 {
             let deep = 0.070 * joy;
@@ -457,6 +565,11 @@ pub(crate) fn shade(sc: &Scene, head: &Head, p: V3, n: V3, ao: f32, inv: f32) ->
             let m = ink(hole.max(y - 0.004)) * front;
             let tongue = ink((x * x + (y + deep * 0.95).powi(2) * 1.6).sqrt() - 0.036);
             c = mix(c, mix((0.42, 0.06, 0.06), (0.96, 0.42, 0.38), tongue), m);
+        }
+        if sc.face.pant > 0.05 {
+            let r = (x * x + ((y + 0.045) * 0.8).powi(2)).sqrt();
+            c = mix(c, (0.42, 0.06, 0.06), ink(r - 0.046 * sc.face.pant) * front);
+            c = mix(c, (0.97, 0.45, 0.45), ink((x * x + ((y + 0.068) * 0.75).powi(2)).sqrt() - 0.036 * sc.face.pant) * front);
         }
     }
     mix(c, green, off)

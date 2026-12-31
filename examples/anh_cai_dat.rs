@@ -11,7 +11,7 @@ fn main() {
     // Nền kem, nhạt dần xuống dưới
     let mut img: Vec<[f32; 3]> = (0..W * H).map(|i| (i / W) as f32 / H as f32).map(|t| [253.0 - 9.0 * t, 241.0 - 16.0 * t, 230.0 - 22.0 * t]).collect();
     let mut r = Renderer::default();
-    let face = Face { open: 1.0, pupil: 0.62, look: (0.0, 0.0), joy: 0.0 };
+    let face = Face { open: 1.0, pupil: 0.62, look: (0.0, 0.0), ..Default::default() };
     for (skin, cx, cy, yaw) in [(Skin::Witch, 82.0, 88.0, 1.0f32), (Skin::Fox, 64.0, 158.0, 1.0), (Skin::Orange, 104.0, 226.0, 2.1), (Skin::Cat, 72.0, 292.0, 1.0)] {
         let unit = 56.0 * K;
         let (cx, cy): (f32, f32) = (cx * K, cy * K);

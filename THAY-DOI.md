@@ -2,6 +2,11 @@
 
 Mỗi bản một mục `## số.bản`. Khi phát hành, mục của bản đó thành lời giới thiệu trên trang tải, và các gạch đầu dòng hiện trong hộp thoại cập nhật của app.
 
+## 1.7.0
+
+- Xoay chuột nhiều vòng quanh nhân vật thì nó choáng váng, mắt xoáy tròn.
+- Thêm năm phản ứng: giật mình, thích, bực, mệt, bị kéo theo. Cả bốn nhân vật đều có.
+
 ## 1.6.0
 
 - Thêm quả cam: chạy thì lăn, rảnh thì xoay như con quay, click thì đập tay bắn nước cam.

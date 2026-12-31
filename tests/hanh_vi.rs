@@ -1,5 +1,5 @@
 //! Kiểm tra hành vi và hình vẽ, chạy được trên mọi hệ điều hành: cargo test --release
-use meo::{brain::*, render::*};
+use meo::{brain::*, render::*, tam_trang::Mood};
 
 const DT: f32 = 1.0 / 60.0;
 const U: f32 = 48.0;
@@ -277,4 +277,142 @@ fn ten_nhan_vat_doc_lai_dung() {
         assert_eq!(Skin::from_key(skin.key()), skin);
     }
     assert_eq!(Skin::from_key("khong_co"), Skin::Cat);
+}
+
+/// Cho chuột đi theo `path` (đơn vị nhân vật, tính từ chỗ đứng), trả về các tâm trạng đã thấy theo thứ tự.
+fn moods(skin: Skin, secs: f32, path: impl Fn(f32) -> (f32, f32), down: impl Fn(f32) -> [bool; 3]) -> Vec<Mood> {
+    let mut cat = Cat::with_skin(4, skin);
+    let p0 = path(0.0);
+    let s = run(&mut cat, (900.0 + p0.0 * U, 900.0 + p0.1 * U), 1.0, true);
+    let _ = s;
+    let (mut was, mut seen) = ([false; 3], Vec::new());
+    for f in 0..(secs / DT) as usize {
+        let t = f as f32 * DT;
+        let (p, d) = (path(t), down(t));
+        let s = cat.step(&Input { dt: DT, dot: (900.0 + p.0 * U, 900.0 + p.1 * U), unit: U, down: d, pressed: [0, 1, 2].map(|k| d[k] && !was[k]), show: true });
+        was = d;
+        assert!(s.feet.0.is_finite() && s.feet.1.is_finite());
+        if let Some(m) = cat.mood {
+            if seen.last() != Some(&m) {
+                seen.push(m);
+            }
+        }
+    }
+    seen
+}
+const UP: fn(f32) -> [bool; 3] = |_| NO;
+fn circle(t: f32, r: f32, hz: f32) -> (f32, f32) {
+    let a = t * hz * std::f32::consts::TAU;
+    (r * a.cos(), r * a.sin())
+}
+
+#[test]
+fn xoay_nhieu_vong_thi_choang() {
+    for skin in Skin::ALL {
+        for (r, hz) in [(1.0, 2.0), (1.0, 1.0), (2.5, 1.5), (5.0, 1.2)] {
+            assert_eq!(moods(skin, 5.0 / hz, |t| circle(t, r, hz), UP).first(), Some(&Mood::Dizzy), "{skin:?} vòng {r} đơn vị, {hz} vòng/giây");
+            assert_eq!(moods(skin, 5.0 / hz, |t| circle(t, r, -hz), UP).first(), Some(&Mood::Dizzy), "{skin:?} xoay ngược");
+        }
+        // Một hai vòng, hay vừa giữ nút vừa khoanh (vẽ, khoanh vùng) thì không sao
+        assert!(moods(skin, 2.0, |t| circle(t, 1.5, 1.0), UP).is_empty());
+        assert!(!moods(skin, 5.0, |t| circle(t, 1.5, 1.0), |_| [true, false, false]).contains(&Mood::Dizzy));
+    }
+}
+
+#[test]
+fn choang_thi_dung_mot_cho_roi_tinh() {
+    for skin in Skin::ALL {
+        let mut cat = Cat::with_skin(4, skin);
+        run(&mut cat, (900.0, 900.0), 1.0, true);
+        cat.force_mood(Mood::Dizzy, 3.0);
+        let a = run(&mut cat, (900.0, 900.0), 0.5, true);
+        let b = run(&mut cat, (900.0 + 1.5 * U, 900.0), 1.5, true);
+        assert!((a.feet.0 - b.feet.0).abs() < 1.0, "{skin:?} đang choáng thì chưa chạy theo");
+        assert!(b.face.swirl > 0.9 && b.pose.aura.is_some());
+        let c = run(&mut cat, (900.0 + 1.5 * U, 900.0), 2.5, true);
+        assert!(cat.mood.is_none() && c.face.swirl < 0.05 && c.pose.aura.is_none(), "{skin:?} phải tỉnh lại");
+        assert!((c.feet.0 - b.feet.0).abs() > 0.4 * U, "{skin:?} tỉnh rồi thì lại đi theo");
+        // Chấm đi xa hẳn thì vẫn phải theo, không bỏ người dùng
+        cat.force_mood(Mood::Dizzy, 3.0);
+        let d = run(&mut cat, (900.0 + 12.0 * U, 900.0), 1.0, true);
+        assert!((d.feet.0 - (900.0 + 12.0 * U)).abs() < 3.5 * U, "{skin:?} chấm đi xa mà không theo");
+    }
+}
+
+#[test]
+fn lac_manh_thi_giat_minh_dua_nhe_thi_thich() {
+    let wave = |a: f32, hz: f32| move |t: f32| (a * (t * hz * std::f32::consts::TAU).sin(), 0.0);
+    for skin in Skin::ALL {
+        assert_eq!(moods(skin, 1.3, wave(3.0, 5.0), UP).first(), Some(&Mood::Startled), "{skin:?}");
+        assert_eq!(moods(skin, 3.5, wave(0.45, 1.2), UP), [Mood::Petted], "{skin:?}");
+    }
+}
+
+#[test]
+fn bam_lien_tuc_thi_buc_bam_doi_thi_khong() {
+    let still = |_: f32| (0.0, 0.0);
+    for skin in Skin::ALL {
+        assert_eq!(moods(skin, 2.5, still, |t| [t % 0.17 < 0.08, false, false]), [Mood::Angry], "{skin:?}");
+        // Bấm đúp mỗi giây một lần
+        assert!(moods(skin, 8.0, still, |t| [t % 1.0 < 0.07 || (0.15..0.22).contains(&(t % 1.0)), false, false]).is_empty(), "{skin:?}");
+    }
+}
+
+#[test]
+fn giu_nut_re_thi_bi_keo_nha_ra_thi_thoi() {
+    for skin in Skin::ALL {
+        let path = |t: f32| ((t - 0.3).clamp(0.0, 1.5) * 5.0, 0.0);
+        assert_eq!(moods(skin, 3.0, path, |t| [t > 0.1 && t < 2.2, false, false]), [Mood::Dragged], "{skin:?}");
+        let mut cat = Cat::with_skin(4, skin);
+        run(&mut cat, (300.0, 300.0), 1.0, true);
+        for k in 0..60 {
+            hit(&mut cat, (300.0 + 6.0 * k as f32, 300.0), NO, L);
+        }
+        assert_eq!(cat.mood, Some(Mood::Dragged));
+        run(&mut cat, (660.0, 300.0), 0.5, true);
+        assert_eq!(cat.mood, None);
+    }
+}
+
+#[test]
+fn chay_theo_lau_thi_met() {
+    // Chuột đi dài liên tục hơn năm giây rồi dừng
+    let path = |t: f32| {
+        let t = t.min(6.5);
+        (9.0 * (t * 1.3).sin(), 6.0 * (t * 0.9).cos())
+    };
+    for skin in Skin::ALL {
+        assert_eq!(moods(skin, 9.0, path, UP), [Mood::Tired], "{skin:?}");
+    }
+}
+
+#[test]
+fn dung_chuot_binh_thuong_thi_khong_co_tam_trang() {
+    // Mười phút trỏ và bấm như làm việc: đi tới chỗ mới, dừng, có lúc bấm một hai cái
+    let mut seed = 77u32;
+    let mut rnd = move || {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (seed >> 8) as f32 / (1u32 << 24) as f32
+    };
+    let mut stops = vec![(0.0f32, 0.0f32, 0.0f32, 0.4f32, 0)];
+    while stops.last().unwrap().0 < 600.0 {
+        let last = *stops.last().unwrap();
+        let (x, y) = (rnd() * 36.0 - 18.0, rnd() * 20.0 - 10.0);
+        let far = ((x - last.1).powi(2) + (y - last.2).powi(2)).sqrt();
+        let go = 0.18 + 0.03 * far + 0.2 * rnd();
+        stops.push((last.0 + go + last.3, x, y, 0.25 + 1.8 * rnd() * rnd(), (rnd() * 3.0) as i32));
+    }
+    let find = |t: f32| stops.iter().position(|s| s.0 > t).unwrap_or(stops.len() - 1).max(1);
+    let path = |t: f32| {
+        let (a, b) = (stops[find(t) - 1], stops[find(t)]);
+        let k = meo::math::smooth(a.0 + a.3, b.0, t);
+        (a.1 + (b.1 - a.1) * k, a.2 + (b.2 - a.2) * k)
+    };
+    let down = |t: f32| {
+        let a = stops[find(t) - 1];
+        let k = t - a.0;
+        [a.4 >= 1 && (0.03..0.11).contains(&k) || a.4 >= 2 && (0.16..0.23).contains(&k), false, false]
+    };
+    let seen = moods(Skin::Cat, 600.0, path, down);
+    assert!(seen.is_empty(), "{seen:?}");
 }

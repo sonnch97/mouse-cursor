@@ -5,7 +5,8 @@
 use crate::cam::settle;
 use crate::math::*;
 use crate::pose::{Fx, Leg, Pose, TAIL};
-use crate::render::{light, over, Cam, Head, Renderer, Scene, Ticks, PITCH};
+use crate::tam_trang::Mood;
+use crate::render::{light, over, swirl, Cam, Head, Renderer, Scene, Ticks, PITCH};
 use std::f32::consts::{FRAC_PI_2, TAU};
 
 /// Độ cao cán chổi so với mặt đất.
@@ -33,6 +34,9 @@ pub struct Mix {
     pub wash: f32,
     pub spin: f32,
     pub sleep: f32,
+    /// Mức của từng tâm trạng, theo thứ tự `Mood::ALL`, và đã bao lâu.
+    pub mood: [f32; 6],
+    pub mood_t: f32,
 }
 
 /// Chuyển động riêng: nhào lộn, chúi mũi chổi khi tăng tốc, mũ và khăn bay theo.
@@ -138,6 +142,7 @@ fn base(t: f32) -> Pose {
         ears_back: 0.0,
         squash: 0.0,
         fx: Fx::default(),
+        aura: None,
     }
 }
 
@@ -212,8 +217,98 @@ fn sleep(t: f32) -> Pose {
     p
 }
 
+/// Dáng theo tâm trạng. `mt` là từ lúc bắt đầu tâm trạng đó.
+fn mood(m: Mood, t: f32, mt: f32) -> Pose {
+    match m {
+        Mood::Dizzy => {
+            // Chổi chao vòng tròn, đầu lảo đảo, tay bám cán chổi
+            let (s, c) = (mt * 5.6).sin_cos();
+            let mut p = base(t);
+            for i in 0..2 {
+                p.legs[i + 2].foot = p.legs[i + 2].foot + v3(0.10 * c, 0.02 * s, 0.07 * s);
+            }
+            let lean = v3(0.05 * c, 0.0, 0.07 * s);
+            p.chest = p.chest + lean;
+            p.mid = p.mid + lean * 0.5;
+            p.head = p.head + lean * 2.0;
+            p.head_u = v3(0.30 * c, 1.0, 0.44 * s);
+            p.head_f = v3(1.0, 0.05, 0.12 * s);
+            p.fix_head();
+            shift(&mut p, v3(0.06 * s, 0.05 * (mt * 11.2).sin(), 0.10 * c));
+            p
+        }
+        Mood::Startled => {
+            // Mũ bật khỏi đầu, tay chân vung ra
+            let shiver = (t * 55.0).sin() * 0.012;
+            let mut p = base(t);
+            for i in 0..2 {
+                let s = side(i);
+                p.legs[i].foot = p.chest + v3(0.04 + shiver, 0.22, 0.38 * s);
+                p.legs[i + 2].foot = v3(0.10, SEAT - 0.17, 0.25 * s);
+            }
+            p.squash = 1.0;
+            p.turn_head(0.0, 0.10, 0.0);
+            p
+        }
+        Mood::Dragged => {
+            // Hai tay bám chấm, người và chổi bị lôi theo phía sau
+            let mut p = fly(t, 1.0);
+            let w = (t * 17.0).sin();
+            for i in 0..2 {
+                p.legs[i].foot = v3(0.58, SEAT + 0.02, 0.07 * side(i));
+                p.legs[i + 2].foot = v3(-0.42, SEAT - 0.05 + 0.05 * w * side(i), 0.13 * side(i));
+            }
+            p.chest.z += 0.02 * w;
+            p.head = p.head + v3(0.03, -0.01, 0.02 * w);
+            shift(&mut p, v3(-0.04, -0.09, 0.0));
+            p
+        }
+        Mood::Angry => {
+            // Vung hai nắm tay, đạp chân, chổi nảy tưng tưng
+            let beat = mt * 19.0;
+            let mut p = base(t);
+            for i in 0..2 {
+                let s = side(i);
+                p.legs[i].foot = p.chest + v3(0.20, 0.02 + 0.12 * (beat * s).sin(), 0.26 * s);
+                p.legs[i + 2].foot = p.legs[i + 2].foot + v3(0.10 * (beat * s).sin(), 0.05 * (beat * s).sin().max(0.0), 0.0);
+            }
+            p.turn_head(0.0, 0.02, 0.07 * beat.sin());
+            shift(&mut p, v3(0.0, 0.035 * beat.sin().abs(), 0.0));
+            p
+        }
+        Mood::Petted => {
+            // Ôm má, đung đưa chân
+            let s = (t * 4.2).sin();
+            let mut p = sit(t, 0.0);
+            for i in 0..2 {
+                let k = side(i);
+                p.legs[i].foot = p.head + v3(0.19, -0.13 + 0.01 * k * s, 0.15 * k);
+            }
+            p.turn_head(0.0, 0.06, 0.20 * s);
+            p
+        }
+        Mood::Tired => {
+            // Gục người vịn cán chổi, vai nhấp nhô theo nhịp thở
+            let pant = (mt * 13.0).sin();
+            let mut p = base(t * 0.4);
+            let lean = v3(0.08, -0.050 + 0.016 * pant, 0.0);
+            p.chest = p.chest + lean;
+            p.mid = p.mid + lean * 0.5;
+            p.head = p.head + lean * 1.6 + v3(0.0, -0.01, 0.0);
+            p.head_f = v3(1.0, -0.06 + 0.04 * pant, 0.10);
+            p.head_u = v3(0.06, 1.0, 0.14);
+            p.fix_head();
+            for i in 0..2 {
+                p.legs[i].foot = v3(0.27, SEAT + 0.04, 0.05 * side(i));
+            }
+            shift(&mut p, v3(0.0, -0.07, 0.0));
+            p
+        }
+    }
+}
+
 pub fn pose(t: f32, x: &Mix, m: &Motion) -> Pose {
-    let rest = (1.0 - x.sit - x.spin - x.sleep).max(1e-4);
+    let rest = (1.0 - x.sit - x.spin - x.sleep - x.mood.iter().sum::<f32>()).max(1e-4);
     let mut items = vec![(fly(t, x.run), rest)];
     if x.sit > 0.002 {
         items.push((sit(t, x.wash), x.sit));
@@ -223,6 +318,11 @@ pub fn pose(t: f32, x: &Mix, m: &Motion) -> Pose {
     }
     if x.sleep > 0.002 {
         items.push((sleep(t), x.sleep));
+    }
+    for (m, w) in Mood::ALL.into_iter().zip(x.mood) {
+        if w > 0.002 {
+            items.push((mood(m, t, x.mood_t), w));
+        }
     }
     let mut p = Pose::blend(&items);
     p.brush = hat((m.drag + 0.5 * x.spin + 0.03 * (t * 1.9).sin()).clamp(-0.4, 1.2));
@@ -348,6 +448,9 @@ pub(crate) fn build(r: &mut Renderer, pose: &Pose, cam: &Cam, head: &Head) {
     n = r.paint(n, HAIR);
 
     // Mũ: vành, sống mũ gập, đai và quả chuông nhỏ ở chóp
+    // Giật mình thì cả cái mũ bật lên khỏi đầu
+    let pop = pose.squash.clamp(0.0, 1.2) * 0.17;
+    let on = |q: V3| on(q + v3(-0.02 * pop, pop, 0.0));
     let brim = Head { r: v3(0.320, 0.026, 0.320), c: on(v3(-0.060, 0.135, 0.0)), ..*head };
     r.blob(&Head { u: (head.u - head.f * 0.27).norm(), f: (head.f + head.u * 0.27).norm(), ..brim }, 0.004);
     let prof = [0.200, 0.158, 0.114, 0.080, 0.050, 0.027];
@@ -486,6 +589,7 @@ fn face(sc: &Scene, head: &Head, p: V3, n: V3, inv: f32, skin: Rgb, hair: Rgb) -
         let dv = d - v3(ca * ce, se, sa * ce * side);
         (dv.dot(v3(-sa, 0.0, ca * side)) * r, dv.dot(v3(-ca * se, ce, -sa * se * side)) * r)
     };
+    c = mix(c, (0.98, 0.40, 0.34), 0.30 * sc.face.cross);
     // Má
     let (x, y) = flat(0.72, -0.26);
     c = mix(c, (1.0, 0.50, 0.47), smooth(0.048, 0.018, (x * x + y * y * 1.8).sqrt()) * 0.70 * front);
@@ -493,7 +597,12 @@ fn face(sc: &Scene, head: &Head, p: V3, n: V3, inv: f32, skin: Rgb, hair: Rgb) -
     let (x, y) = flat(0.43, -0.04);
     let open = sc.face.open;
     let (w, h) = (0.047, 0.070);
-    if open > 0.14 {
+    if sc.face.swirl > 0.5 {
+        let l = (x * x + y * y).sqrt();
+        let eye = mix((1.0, 1.0, 1.0), INK, swirl(x * side, y, 0.064, sc.face.turn * side, aa));
+        c = mix(c, INK, ink(l - 0.070) * front);
+        c = mix(c, eye, ink(l - 0.060) * front);
+    } else if open > 0.14 {
         let hh = h * lerp(0.25, 1.0, open);
         let e = ((x / w).powi(2) + (y / hh).powi(2)).sqrt();
         let iris = mix(INK, (0.16, 0.50, 0.52), smooth(0.02, -0.045, y) * 0.9);
@@ -501,20 +610,30 @@ fn face(sc: &Scene, head: &Head, p: V3, n: V3, inv: f32, skin: Rgb, hair: Rgb) -
         let (lx, ly) = (sc.face.look.0 * 0.008 * side, sc.face.look.1 * 0.008);
         let glint = |gx: f32, gy: f32, r: f32| ink(((x * side - lx * side - gx * light(head)).powi(2) + (y - ly - gy).powi(2)).sqrt() - r);
         c = mix(c, (1.0, 1.0, 1.0), glint(0.011, 0.022, 0.0165) * smooth(0.45, 0.8, open) * front);
+        if sc.face.cross > 0.05 {
+            let brow = (y - 0.044 - x * 0.60).abs() - 0.013 * sc.face.cross;
+            c = mix(c, INK, ink(brow.max(x.abs() - 0.054)) * front);
+        }
     } else {
-        let bow: f32 = if sc.face.joy > 0.4 { 11.0 } else { -11.0 };
+        let bow: f32 = if sc.face.joy.max(sc.face.happy) > 0.4 { 11.0 } else { -11.0 };
         let arc = (y - 0.008 * bow.signum() + x * x * bow).abs() - 0.010;
         c = mix(c, INK, ink(arc.max(x.abs() - 0.042)) * front);
     }
     // Miệng
     let (x, y) = flat(0.0, -0.36);
     let joy = sc.face.joy;
-    c = mix(c, (0.55, 0.20, 0.24), ink(((y + 0.010 - x * x * 9.0).abs() - 0.0085).max(x.abs() - 0.030)) * front);
+    let curl = lerp(1.0, -1.0, sc.face.cross);
+    c = mix(c, (0.55, 0.20, 0.24), ink(((y + 0.010 * curl - x * x * 9.0 * curl).abs() - 0.0085).max(x.abs() - 0.030)) * front);
     if joy > 0.05 {
         let deep = 0.046 * joy;
         let (mx, my) = (x / 0.036, y / deep);
         let hole = ((mx * mx + my * my).sqrt() - 1.0) * deep.min(0.036);
         c = mix(c, (0.62, 0.16, 0.22), ink(hole.max(y - 0.002)) * front);
+    }
+    if sc.face.pant > 0.05 {
+        let l = (x * x + ((y + 0.030) * 0.8).powi(2)).sqrt();
+        c = mix(c, (0.55, 0.14, 0.20), ink(l - 0.034 * sc.face.pant) * front);
+        c = mix(c, (0.97, 0.52, 0.52), ink((x * x + ((y + 0.046) * 0.8).powi(2)).sqrt() - 0.025 * sc.face.pant) * front);
     }
     // Tóc mái rẽ lệch
     let az = d.z.atan2(d.x);
@@ -525,7 +644,7 @@ fn face(sc: &Scene, head: &Head, p: V3, n: V3, inv: f32, skin: Rgb, hair: Rgb) -
 
 /// Ngôi sao năm cánh bo tròn.
 #[allow(clippy::too_many_arguments)]
-fn star(buf: &mut [u32], size: usize, x: f32, y: f32, r: f32, ang: f32, col: Rgb, a: f32) {
+pub(crate) fn star(buf: &mut [u32], size: usize, x: f32, y: f32, r: f32, ang: f32, col: Rgb, a: f32) {
     let sz = size as i32;
     let edge = (r * 0.20).clamp(0.7, 2.2);
     let b = r + edge + 1.0;
@@ -554,7 +673,7 @@ fn star(buf: &mut [u32], size: usize, x: f32, y: f32, r: f32, ang: f32, col: Rgb
     }
 }
 
-const STARS: [Rgb; 3] = [(1.0, 0.86, 0.33), (0.56, 0.95, 0.84), (1.0, 0.70, 0.80)];
+pub(crate) const STARS: [Rgb; 3] = [(1.0, 0.86, 0.33), (0.56, 0.95, 0.84), (1.0, 0.70, 0.80)];
 
 /// Số giả ngẫu nhiên cố định cho từng ngôi sao.
 fn hash(i: usize, m: f32) -> f32 {
