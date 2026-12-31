@@ -159,8 +159,8 @@ mod thu {
         }
     }
 
-    /// Chụp màn hình kèm con trỏ ra tệp .bmp để xem tận mắt.
-    fn screenshot(path: &Path) {
+    /// Chụp màn hình kèm con trỏ: bề rộng, bề cao và các pixel BGRX, hàng dưới cùng trước.
+    fn grab() -> (i32, i32, Vec<u32>) {
         unsafe {
             let (w, h) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
             let screen = GetDC(null_mut());
@@ -181,18 +181,33 @@ mod thu {
                 DeleteObject(i.hbmColor);
             }
             GdiFlush();
-            let n = (w * h * 4) as usize;
-            let mut f = b"BM".to_vec();
-            for v in [54 + n as u32, 0, 54, 40, w as u32, h as u32, 1 | 32 << 16, 0, n as u32, 0, 0, 0, 0] {
-                f.extend(v.to_le_bytes());
-            }
-            f.extend(std::slice::from_raw_parts(bits as *const u8, n));
-            let _ = std::fs::write(path, f);
+            let px = std::slice::from_raw_parts(bits as *const u32, (w * h) as usize).iter().map(|p| p & 0xffffff).collect();
             SelectObject(dc, old);
             DeleteObject(b);
             DeleteDC(dc);
             ReleaseDC(null_mut(), screen);
+            (w, h, px)
         }
+    }
+    /// Ghi ảnh ra tệp .bmp để xem tận mắt.
+    fn save((w, h, px): &(i32, i32, Vec<u32>), path: &Path) {
+        let n = px.len() as u32 * 4;
+        let mut f = b"BM".to_vec();
+        for v in [54 + n, 0, 54, 40, *w as u32, *h as u32, 1 | 32 << 16, 0, n, 0, 0, 0, 0] {
+            f.extend(v.to_le_bytes());
+        }
+        f.extend(px.iter().flat_map(|p| p.to_le_bytes()));
+        let _ = std::fs::write(path, f);
+    }
+    /// Số pixel khác nhau giữa hai ảnh trong khung của con vật.
+    fn painted(a: &(i32, i32, Vec<u32>), b: &(i32, i32, Vec<u32>)) -> usize {
+        let mut r = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+        unsafe { GetWindowRect(window("mouse-cursor.ConMeo"), &mut r) };
+        let (w, h) = (a.0, a.1);
+        (r.top.max(0)..r.bottom.min(h))
+            .flat_map(|y| (r.left.max(0)..r.right.min(w)).map(move |x| ((h - 1 - y) * w + x) as usize))
+            .filter(|&i| a.2[i] != b.2[i])
+            .count()
     }
 
     fn serve(new_setup: Vec<u8>) {
@@ -285,6 +300,7 @@ mod thu {
         r.check(!left && reg(OLD_UNINSTALL, "DisplayName").is_none() && reg(RUN, "MeoMun").is_none(), "Bản tên cũ được dọn sạch");
         r.check(std::fs::read_to_string(&options).is_ok_and(|t| t.contains("nhan_vat=ho_ly")), "Giữ tuỳ chọn của bản tên cũ");
 
+        let empty = grab();
         let start = || {
             Command::new(&exe).current_dir(&roaming).spawn().is_ok() && wait(15, || running() != 0)
         };
@@ -305,7 +321,12 @@ mod thu {
             r.check(seen, "Con vật hiện trên màn hình");
         }
         std::thread::sleep(Duration::from_millis(1500));
-        screenshot(&here.join("man-hinh.bmp"));
+        let shot = grab();
+        save(&shot, &here.join("man-hinh.bmp"));
+        if seen {
+            let n = painted(&empty, &shot);
+            r.check(n > 400, &format!("Con vật được vẽ ra thật ({n} pixel)"));
+        }
         cursor(&mut r, wait(5, || arrow() != before), "Mũi tên đổi thành chấm đen");
 
         let first = running();
